@@ -1,0 +1,687 @@
+package main
+
+import (
+	"bytes"
+	"crypto/subtle"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"image/jpeg"
+	"io"
+	"mime"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	screenRequestTTL     = 2 * time.Minute
+	screenActiveTTL      = 10 * time.Minute
+	screenViewerTTL      = 12 * time.Second
+	screenFrameTTL       = 5 * time.Second
+	screenMaxBytes       = 2 << 20
+	screenMaxSessions    = 16
+	screenVideoMaxPacket = 1 << 20
+)
+
+type screenRelay struct {
+	server   *server
+	mu       sync.Mutex
+	sessions map[uuid.UUID]*screenSession
+	now      func() time.Time
+}
+
+type screenSession struct {
+	ID           uuid.UUID
+	Owner        string
+	Operator     string
+	Expires      time.Time
+	Active       bool
+	ViewerUntil  time.Time
+	Frame        []byte
+	FrameAt      time.Time
+	Seq          int
+	Quality      int
+	TargetFPS    int
+	Codec        string
+	VideoPackets chan []byte
+	DropUntilKey bool
+	Inputs       []screenInput
+}
+
+type screenInput struct {
+	Kind       string    `json:"kind"`
+	Key        string    `json:"key,omitempty"`
+	X          float64   `json:"x"`
+	Y          float64   `json:"y"`
+	EndX       float64   `json:"endX"`
+	EndY       float64   `json:"endY"`
+	DurationMs int       `json:"durationMs"`
+	QueuedAt   time.Time `json:"-"`
+}
+
+var screenEnded = &httpError{410, "screen_ended", "Sesi layar sudah berakhir"}
+
+func (relay *screenRelay) removeExpired(now time.Time) {
+	for device, session := range relay.sessions {
+		if !now.Before(session.Expires) || (session.Active && !now.Before(session.ViewerUntil)) {
+			delete(relay.sessions, device)
+		} else if len(session.Frame) > 0 && now.Sub(session.FrameAt) >= screenFrameTTL {
+			session.Frame = nil
+		}
+	}
+}
+
+func (relay *screenRelay) sweep() {
+	relay.mu.Lock()
+	defer relay.mu.Unlock()
+	relay.removeExpired(relay.now())
+}
+
+func (relay *screenRelay) withSession(device, id uuid.UUID, operation func(*screenSession, time.Time) error) error {
+	relay.mu.Lock()
+	defer relay.mu.Unlock()
+	now := relay.now()
+	relay.removeExpired(now)
+	session := relay.sessions[device]
+	if session == nil || session.ID != id {
+		return screenEnded
+	}
+	return operation(session, now)
+}
+
+func webScreenIDs(r *http.Request) (uuid.UUID, uuid.UUID, error) {
+	device, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		return uuid.Nil, uuid.Nil, invalid("ID perangkat tidak valid")
+	}
+	if r.PathValue("session") == "" {
+		return device, uuid.Nil, nil
+	}
+	id, err := uuid.Parse(r.PathValue("session"))
+	if err != nil {
+		return uuid.Nil, uuid.Nil, invalid("ID sesi layar tidak valid")
+	}
+	return device, id, nil
+}
+
+func (relay *screenRelay) webDevice(r *http.Request, device uuid.UUID) (bool, error) {
+	var online bool
+	err := relay.server.db.QueryRow(r.Context(), `SELECT COALESCE(last_seen>=now()-make_interval(secs=>$2::int),false)
+		FROM devices WHERE id=$1 AND revoked_at IS NULL`, device, relay.server.cfg.onlineSeconds).Scan(&online)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, missing("Perangkat tidak ditemukan")
+	}
+	return online, err
+}
+
+func (relay *screenRelay) request(w http.ResponseWriter, r *http.Request, actor user) error {
+	var options struct {
+		Quality int    `json:"quality"`
+		Codec   string `json:"codec"`
+		FPS     int    `json:"fps"`
+	}
+	if r.ContentLength != 0 {
+		if err := readJSON(w, r, &options); err != nil {
+			return err
+		}
+	}
+	if options.Quality == 0 {
+		options.Quality = 720
+	}
+	if options.Quality != 420 && options.Quality != 720 && options.Quality != 1080 {
+		return invalid("Kualitas layar harus 420, 720, atau 1080")
+	}
+	if options.Codec == "" {
+		options.Codec = "jpeg"
+	}
+	if options.Codec != "jpeg" && options.Codec != "h264" {
+		return invalid("Codec layar tidak valid")
+	}
+	if options.FPS == 0 {
+		options.FPS = 30
+	}
+	if options.FPS != 30 && options.FPS != 60 {
+		return invalid("FPS harus 30 atau 60")
+	}
+	device, _, err := webScreenIDs(r)
+	if err != nil {
+		return err
+	}
+	online, err := relay.webDevice(r, device)
+	if err != nil {
+		return err
+	}
+	if !online {
+		return conflict("Perangkat sedang offline")
+	}
+	relay.mu.Lock()
+	defer relay.mu.Unlock()
+	now := relay.now()
+	relay.removeExpired(now)
+	if previous := relay.sessions[device]; previous != nil {
+		if previous.Owner != actor.ID {
+			return conflict("Operator lain sedang memakai sesi layar perangkat ini")
+		}
+		writeJSON(w, 200, M{"id": previous.ID, "quality": previous.Quality, "codec": previous.Codec, "fps": previous.TargetFPS})
+		return nil
+	}
+	if len(relay.sessions) >= screenMaxSessions {
+		return &httpError{503, "screen_capacity", "Kapasitas sesi layar sedang penuh"}
+	}
+	session := &screenSession{ID: uuid.New(), Owner: actor.ID, Operator: actor.Username, Quality: options.Quality, Codec: options.Codec, TargetFPS: options.FPS, Expires: now.Add(screenRequestTTL), ViewerUntil: now.Add(screenViewerTTL)}
+	if err := recordAudit(r.Context(), relay.server.db, actor.ID, "SCREEN_REQUESTED", "device", device.String(), M{"screenId": session.ID, "quality": session.Quality}); err != nil {
+		return err
+	}
+	relay.sessions[device] = session
+	time.AfterFunc(screenRequestTTL, relay.sweep)
+	writeJSON(w, 201, M{"id": session.ID, "quality": session.Quality, "codec": session.Codec, "fps": session.TargetFPS})
+	return nil
+}
+
+func (relay *screenRelay) webAccess(r *http.Request, actor user, operation func(uuid.UUID, *screenSession, time.Time) error) error {
+	device, id, err := webScreenIDs(r)
+	if err != nil {
+		return err
+	}
+	if _, err := relay.webDevice(r, device); err != nil {
+		return err
+	}
+	return relay.withSession(device, id, func(session *screenSession, now time.Time) error {
+		if session.Owner != actor.ID {
+			return missing("Sesi layar tidak ditemukan")
+		}
+		return operation(device, session, now)
+	})
+}
+
+func (relay *screenRelay) status(w http.ResponseWriter, r *http.Request, actor user) error {
+	var result M
+	err := relay.webAccess(r, actor, func(device uuid.UUID, session *screenSession, now time.Time) error {
+		session.ViewerUntil = now.Add(screenViewerTTL)
+		state := "PENDING"
+		if session.Active {
+			state = "ACTIVE"
+		}
+		result = M{"state": state, "expiresAt": session.Expires.UTC(), "sequence": 0, "quality": session.Quality, "codec": session.Codec, "fps": session.TargetFPS}
+		if session.Frame != nil || session.Codec == "h264" {
+			result["sequence"] = session.Seq
+		}
+		return nil
+	})
+	if err == nil {
+		writeJSON(w, 200, result)
+	}
+	return err
+}
+
+func (relay *screenRelay) download(w http.ResponseWriter, r *http.Request, actor user) error {
+	var frame []byte
+	err := relay.webAccess(r, actor, func(device uuid.UUID, session *screenSession, now time.Time) error {
+		frame = session.Frame
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if frame == nil {
+		w.WriteHeader(204)
+		return nil
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write(frame)
+	return nil
+}
+
+// One authenticated multipart response carries successive JPEG frames without browser polling.
+func (relay *screenRelay) stream(w http.ResponseWriter, r *http.Request, actor user) error {
+	device, id, err := webScreenIDs(r)
+	if err != nil {
+		return err
+	}
+	if err := relay.webAccess(r, actor, func(_ uuid.UUID, _ *screenSession, _ time.Time) error { return nil }); err != nil {
+		return err
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		return &httpError{500, "stream_unavailable", "Streaming tidak tersedia"}
+	}
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(11 * time.Minute)); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=vendguardframe")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
+	ticker := time.NewTicker(80 * time.Millisecond)
+	defer ticker.Stop()
+	lastSeq := 0
+	for {
+		select {
+		case <-r.Context().Done():
+			return nil
+		case <-ticker.C:
+			var frame []byte
+			var seq int
+			err := relay.withSession(device, id, func(session *screenSession, now time.Time) error {
+				if session.Owner != actor.ID {
+					return missing("Sesi layar tidak ditemukan")
+				}
+				session.ViewerUntil = now.Add(screenViewerTTL)
+				if session.Active && session.Frame != nil && session.Seq != lastSeq {
+					frame, seq = session.Frame, session.Seq
+				}
+				return nil
+			})
+			if err != nil {
+				return nil
+			}
+			if frame == nil {
+				continue
+			}
+			if _, err := fmt.Fprintf(w, "--vendguardframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(frame)); err != nil {
+				return nil
+			}
+			if _, err := w.Write(frame); err != nil {
+				return nil
+			}
+			if _, err := w.Write([]byte("\r\n")); err != nil {
+				return nil
+			}
+			flusher.Flush()
+			lastSeq = seq
+		}
+	}
+}
+
+// H.264 packets use a 4-byte big-endian length, one key-frame flag, then Annex-B bytes.
+// A bounded channel discards lagged pictures until the next IDR instead of growing latency.
+func (relay *screenRelay) videoStream(w http.ResponseWriter, r *http.Request, actor user) error {
+	device, id, err := webScreenIDs(r)
+	if err != nil {
+		return err
+	}
+	packets := make(chan []byte, 16)
+	err = relay.webAccess(r, actor, func(_ uuid.UUID, session *screenSession, now time.Time) error {
+		if session.Codec != "h264" || session.VideoPackets != nil {
+			return conflict("Aliran video tidak tersedia")
+		}
+		session.VideoPackets = packets
+		session.DropUntilKey = true
+		session.ViewerUntil = now.Add(screenViewerTTL)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	defer relay.withSession(device, id, func(session *screenSession, _ time.Time) error {
+		if session.VideoPackets == packets {
+			session.VideoPackets = nil
+		}
+		return nil
+	})
+	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(11 * time.Minute)); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	flusher := w.(http.Flusher)
+	flusher.Flush()
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return nil
+		case packet := <-packets:
+			if _, err := w.Write(packet); err != nil {
+				return nil
+			}
+			flusher.Flush()
+		case <-ticker.C:
+			if err := relay.withSession(device, id, func(session *screenSession, now time.Time) error {
+				if session.Owner != actor.ID {
+					return screenEnded
+				}
+				session.ViewerUntil = now.Add(screenViewerTTL)
+				return nil
+			}); err != nil {
+				return nil
+			}
+		}
+	}
+}
+
+func (relay *screenRelay) sendInput(w http.ResponseWriter, r *http.Request, actor user) error {
+	var input screenInput
+	if err := readJSON(w, r, &input); err != nil {
+		return err
+	}
+	valid := func(x, y float64) bool { return x >= 0 && x <= 1 && y >= 0 && y <= 1 }
+	keys := map[string]bool{"HOME": true, "BACK": true, "APP_SWITCH": true,
+		"VOLUME_UP": true, "VOLUME_DOWN": true, "LOCK": true}
+	validGesture := (input.Kind == "tap" || input.Kind == "swipe") && input.Key == "" &&
+		valid(input.X, input.Y) && valid(input.EndX, input.EndY) && input.DurationMs >= 0 && input.DurationMs <= 1500
+	validKey := input.Kind == "key" && keys[input.Key] && input.X == 0 && input.Y == 0 &&
+		input.EndX == 0 && input.EndY == 0 && input.DurationMs == 0
+	if !validGesture && !validKey {
+		return invalid("Koordinat atau gestur tidak valid")
+	}
+	err := relay.webAccess(r, actor, func(device uuid.UUID, session *screenSession, now time.Time) error {
+		if !session.Active || session.Seq == 0 {
+			return conflict("Layar belum aktif")
+		}
+		if len(session.Inputs) >= 16 {
+			return conflict("Antrean input penuh")
+		}
+		input.QueuedAt = now
+		if err := recordAudit(r.Context(), relay.server.db, actor.ID, "SCREEN_INPUT", "device", device.String(), M{"screenId": session.ID, "kind": input.Kind, "key": input.Key}); err != nil {
+			return err
+		}
+		session.Inputs = append(session.Inputs, input)
+		return nil
+	})
+	if err == nil {
+		w.WriteHeader(http.StatusAccepted)
+	}
+	return err
+}
+
+func (relay *screenRelay) nextInput(w http.ResponseWriter, r *http.Request) error {
+	var input *screenInput
+	err := relay.deviceAccess(r, func(_ uuid.UUID, session *screenSession, now time.Time) error {
+		if !session.Active {
+			return screenEnded
+		}
+		for len(session.Inputs) > 0 {
+			candidate := session.Inputs[0]
+			session.Inputs = session.Inputs[1:]
+			if now.Sub(candidate.QueuedAt) <= 3*time.Second {
+				input = &candidate
+				break
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if input == nil {
+		w.WriteHeader(http.StatusNoContent)
+	} else {
+		writeJSON(w, http.StatusOK, input)
+	}
+	return nil
+}
+
+func (relay *screenRelay) stopWeb(w http.ResponseWriter, r *http.Request, actor user) error {
+	err := relay.webAccess(r, actor, func(device uuid.UUID, session *screenSession, now time.Time) error {
+		delete(relay.sessions, device)
+		return recordAudit(r.Context(), relay.server.db, actor.ID, "SCREEN_STOPPED", "device", device.String(), M{"screenId": session.ID})
+	})
+	if err == nil || errors.Is(err, screenEnded) {
+		w.WriteHeader(204)
+		return nil
+	}
+	return err
+}
+
+func (relay *screenRelay) device(r *http.Request) (uuid.UUID, error) {
+	device, err := uuid.Parse(r.Header.Get("X-Device-Id"))
+	token := bearer(r)
+	if err != nil || token == "" {
+		return uuid.Nil, denied()
+	}
+	var expected string
+	err = relay.server.db.QueryRow(r.Context(), "SELECT device_token_hash FROM devices WHERE id=$1 AND revoked_at IS NULL", device).Scan(&expected)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, denied()
+	}
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if subtle.ConstantTimeCompare([]byte(expected), []byte(hashSecret(token))) != 1 {
+		return uuid.Nil, denied()
+	}
+	return device, nil
+}
+
+func (relay *screenRelay) pending(w http.ResponseWriter, r *http.Request) error {
+	device, err := relay.device(r)
+	if err != nil {
+		return err
+	}
+	var response M
+	relay.mu.Lock()
+	now := relay.now()
+	relay.removeExpired(now)
+	if session := relay.sessions[device]; session != nil && !session.Active && now.Before(session.ViewerUntil) {
+		response = M{"id": session.ID, "operator": session.Operator}
+		if r.URL.Query().Get("quality") == "1" {
+			response["quality"] = session.Quality
+		}
+		if r.URL.Query().Get("video") == "1" {
+			response["codec"] = session.Codec
+			response["fps"] = session.TargetFPS
+		}
+	}
+	relay.mu.Unlock()
+	if response == nil {
+		w.WriteHeader(204)
+		return nil
+	}
+	writeJSON(w, 200, response)
+	return nil
+}
+
+func (relay *screenRelay) deviceAccess(r *http.Request, operation func(uuid.UUID, *screenSession, time.Time) error) error {
+	id, err := uuid.Parse(r.PathValue("session"))
+	if err != nil {
+		return invalid("ID sesi layar tidak valid")
+	}
+	device, err := relay.device(r)
+	if err != nil {
+		return err
+	}
+	return relay.withSession(device, id, func(session *screenSession, now time.Time) error {
+		return operation(device, session, now)
+	})
+}
+
+func (relay *screenRelay) start(w http.ResponseWriter, r *http.Request) error {
+	var options struct {
+		Codec string `json:"codec"`
+	}
+	if err := readJSON(w, r, &options); err != nil {
+		return err
+	}
+	if options.Codec == "" {
+		options.Codec = "jpeg"
+	}
+	if options.Codec != "jpeg" && options.Codec != "h264" {
+		return invalid("Codec layar tidak valid")
+	}
+	err := relay.deviceAccess(r, func(device uuid.UUID, session *screenSession, now time.Time) error {
+		if session.Active {
+			return conflict("Sesi layar sudah berjalan")
+		}
+		if !now.Before(session.ViewerUntil) {
+			return screenEnded
+		}
+		if options.Codec == "h264" && session.Codec != "h264" {
+			return conflict("Sesi tidak meminta H.264")
+		}
+		if err := recordAudit(r.Context(), relay.server.db, "", "SCREEN_STARTED", "device", device.String(), M{"screenId": session.ID}); err != nil {
+			return err
+		}
+		session.Active = true
+		session.Codec = options.Codec
+		session.Expires = now.Add(screenActiveTTL)
+		time.AfterFunc(screenActiveTTL, relay.sweep)
+		relay.expireFrame(device, session.ID)
+		return nil
+	})
+	if err == nil {
+		w.WriteHeader(204)
+	}
+	return err
+}
+
+func (relay *screenRelay) uploadVideo(w http.ResponseWriter, r *http.Request) error {
+	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(11 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
+	if err := relay.deviceAccess(r, func(_ uuid.UUID, session *screenSession, _ time.Time) error {
+		if !session.Active || session.Codec != "h264" {
+			return conflict("Sesi H.264 tidak aktif")
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if r.Header.Get("Content-Type") != "application/octet-stream" {
+		return invalid("Format video tidak valid")
+	}
+	device, _ := uuid.Parse(r.Header.Get("X-Device-Id"))
+	id, _ := uuid.Parse(r.PathValue("session"))
+	var header [5]byte
+	for {
+		_, err := io.ReadFull(r.Body, header[:])
+		if errors.Is(err, io.EOF) {
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		}
+		if err != nil {
+			return invalid("Paket video terpotong")
+		}
+		size := binary.BigEndian.Uint32(header[:4])
+		if size == 0 || size > screenVideoMaxPacket || header[4] > 1 {
+			return invalid("Paket video tidak valid")
+		}
+		packet := make([]byte, 5+size)
+		copy(packet[:5], header[:])
+		if _, err := io.ReadFull(r.Body, packet[5:]); err != nil {
+			return invalid("Paket video terpotong")
+		}
+		if err := relay.withSession(device, id, func(session *screenSession, now time.Time) error {
+			if !session.Active || session.Codec != "h264" {
+				return screenEnded
+			}
+			session.Seq++
+			session.FrameAt = now
+			ch := session.VideoPackets
+			if ch == nil {
+				return nil
+			}
+			key := header[4] == 1
+			if session.DropUntilKey && !key {
+				return nil
+			}
+			if key && session.DropUntilKey {
+				for len(ch) > 0 {
+					<-ch
+				}
+				session.DropUntilKey = false
+			}
+			select {
+			case ch <- packet:
+			default:
+				for len(ch) > 0 {
+					<-ch
+				}
+				session.DropUntilKey = true
+				if key {
+					ch <- packet
+					session.DropUntilKey = false
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+}
+
+func (relay *screenRelay) upload(w http.ResponseWriter, r *http.Request) error {
+	err := relay.deviceAccess(r, func(device uuid.UUID, session *screenSession, now time.Time) error {
+		if !session.Active {
+			return conflict("Sesi layar belum disetujui di perangkat")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "image/jpeg" {
+		return invalid("Format gambar harus JPEG")
+	}
+	frame, err := io.ReadAll(http.MaxBytesReader(w, r.Body, screenMaxBytes))
+	if err != nil {
+		return invalid("Ukuran gambar melebihi batas atau tidak valid")
+	}
+	cfg, err := jpeg.DecodeConfig(bytes.NewReader(frame))
+	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 1920 || cfg.Height > 1920 {
+		return invalid("Dimensi atau format gambar tidak valid")
+	}
+	device, idErr := uuid.Parse(r.Header.Get("X-Device-Id"))
+	if idErr != nil {
+		return denied()
+	}
+	id, idErr := uuid.Parse(r.PathValue("session"))
+	if idErr != nil {
+		return invalid("ID sesi layar tidak valid")
+	}
+	err = relay.withSession(device, id, func(session *screenSession, now time.Time) error {
+		if !session.Active {
+			return screenEnded
+		}
+		interval := 60 * time.Millisecond
+		if session.Quality == 720 {
+			interval = 80 * time.Millisecond
+		} else if session.Quality == 1080 {
+			interval = 100 * time.Millisecond
+		}
+		if now.Sub(session.FrameAt) < interval {
+			return nil
+		}
+		session.Frame = frame
+		session.FrameAt = now
+		session.Seq++
+		return nil
+	})
+	if err == nil {
+		w.WriteHeader(204)
+	}
+	return err
+}
+
+func (relay *screenRelay) expireFrame(device, id uuid.UUID) {
+	time.AfterFunc(screenFrameTTL, func() {
+		relay.mu.Lock()
+		defer relay.mu.Unlock()
+		relay.removeExpired(relay.now())
+		if session := relay.sessions[device]; session != nil && session.ID == id {
+			relay.expireFrame(device, id)
+		}
+	})
+}
+
+func (relay *screenRelay) stopDevice(w http.ResponseWriter, r *http.Request) error {
+	err := relay.deviceAccess(r, func(device uuid.UUID, session *screenSession, now time.Time) error {
+		delete(relay.sessions, device)
+		return recordAudit(r.Context(), relay.server.db, "", "SCREEN_STOPPED", "device", device.String(), M{"screenId": session.ID})
+	})
+	if err == nil || errors.Is(err, screenEnded) {
+		w.WriteHeader(204)
+		return nil
+	}
+	return err
+}

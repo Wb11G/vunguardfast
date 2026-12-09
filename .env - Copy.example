@@ -1,0 +1,14 @@
+POSTGRES_DB=vendguard
+POSTGRES_USER=vendguard
+POSTGRES_PASSWORD=ganti-dengan-password-database-yang-panjang
+JWT_SECRET=ganti-dengan-minimal-32-byte-acak
+BOOTSTRAP_ADMIN_USERNAME=admin
+BOOTSTRAP_ADMIN_PASSWORD=ganti-sebelum-menjalankan
+JWT_ISSUER=vendguard-api
+JWT_AUDIENCE=vendguard-admin
+JWT_TTL_MINUTES=480
+DEVICE_ONLINE_WINDOW_SECONDS=90
+ACTION_TTL_SECONDS=120
+DOMAIN=vendguard.example.com
+BACKEND_INTERNAL_URL=http://backend:8080
+

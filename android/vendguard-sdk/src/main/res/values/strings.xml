@@ -1,0 +1,5 @@
+<resources>
+    <string name="vendguard_device_admin_label">VendGuard Device Owner</string>
+    <string name="vendguard_device_admin_description">Administrasi untuk perangkat kiosk yang dimiliki dan dikelola organisasi.</string>
+</resources>
+

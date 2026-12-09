@@ -1,0 +1,98 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { AdminShell } from "@/components/AdminShell";
+import { useSession } from "@/components/useSession";
+import { api } from "@/lib/api";
+import type { Location, Store } from "@/lib/types";
+
+type EnrollmentCode = { id: string; code: string; locationId: string; expiresAt: string; maxUses: number };
+
+export default function InventoryPage() {
+  const { user, loading } = useSession();
+  const [stores, setStores] = useState<Store[]>([]);
+  const [locations, setLocations] = useState<Location[]>([]);
+  const [message, setMessage] = useState("");
+  const [generated, setGenerated] = useState<EnrollmentCode | null>(null);
+  const load = useCallback(async () => {
+    const [storeData, locationData] = await Promise.all([api<Store[]>("/stores"), api<Location[]>("/locations")]);
+    setStores(storeData);
+    setLocations(locationData);
+  }, []);
+  useEffect(() => { if (user) load().catch((error) => setMessage(error.message)); }, [load, user]);
+
+  async function createStore(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    await api("/stores", { method: "POST", body: JSON.stringify(Object.fromEntries(data)) });
+    form.reset();
+    setMessage("Toko dibuat.");
+    await load();
+  }
+  async function createLocation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    await api("/locations", { method: "POST", body: JSON.stringify(Object.fromEntries(data)) });
+    form.reset();
+    setMessage("Lokasi dibuat.");
+    await load();
+  }
+  async function createCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const expiresAt = new Date(String(data.get("expiresAt"))).toISOString();
+    const result = await api<EnrollmentCode>("/enrollment-codes", {
+      method: "POST",
+      body: JSON.stringify({ locationId: data.get("locationId"), expiresAt, maxUses: Number(data.get("maxUses")) }),
+    });
+    setGenerated(result);
+    setMessage("Kode dibuat. Salin sekarang; nilainya tidak ditampilkan kembali.");
+  }
+
+  if (loading || !user) return <div className="centerMessage">Memuat inventaris…</div>;
+  const canEdit = user.role === "ADMIN";
+  return (
+    <AdminShell user={user}>
+      <header className="pageHeader"><div><span className="eyebrow">Inventaris</span><h1>Toko dan lokasi</h1><p>Enrollment selalu dikaitkan ke lokasi operasional.</p></div></header>
+      {message && <p className="infoBanner">{message}</p>}
+      <section className="inventoryGrid">
+        <article className="panel">
+          <h2>Toko</h2>
+          <div className="recordList">{stores.map((store) => <div key={store.id}><strong>{store.name}</strong><span>{store.code} · {store.timezone}</span><small>{store.address || "Alamat belum diisi"}</small></div>)}</div>
+          {canEdit && <form className="stackForm" onSubmit={(event) => createStore(event).catch((error) => setMessage(error.message))}>
+            <input name="code" placeholder="Kode, contoh TOKO_01" required />
+            <input name="name" placeholder="Nama toko" required />
+            <input name="address" placeholder="Alamat" />
+            <input name="timezone" defaultValue="Asia/Bangkok" required />
+            <button className="primaryButton">Tambah toko</button>
+          </form>}
+        </article>
+        <article className="panel">
+          <h2>Lokasi perangkat</h2>
+          <div className="recordList">{locations.map((location) => <div key={location.id}><strong>{location.name}</strong><span>{location.storeName} · {location.code}</span><small>{location.description || "Tanpa catatan"}</small></div>)}</div>
+          {canEdit && <form className="stackForm" onSubmit={(event) => createLocation(event).catch((error) => setMessage(error.message))}>
+            <select name="storeId" required defaultValue=""><option value="" disabled>Pilih toko</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select>
+            <input name="code" placeholder="Kode, contoh LOBBY" required />
+            <input name="name" placeholder="Nama lokasi" required />
+            <input name="description" placeholder="Catatan lokasi" />
+            <button className="primaryButton">Tambah lokasi</button>
+          </form>}
+        </article>
+        {canEdit && <article className="panel enrollmentPanel">
+          <h2>Kode enrollment</h2>
+          <p>Kode dapat dibatasi satu pemakaian dan kedaluwarsa otomatis.</p>
+          <form className="stackForm" onSubmit={(event) => createCode(event).catch((error) => setMessage(error.message))}>
+            <select name="locationId" required defaultValue=""><option value="" disabled>Pilih lokasi</option>{locations.map((location) => <option key={location.id} value={location.id}>{location.storeName} · {location.name}</option>)}</select>
+            <label>Kedaluwarsa<input name="expiresAt" type="datetime-local" required /></label>
+            <label>Maksimal pemakaian<input name="maxUses" type="number" min="1" max="1000" defaultValue="1" required /></label>
+            <button className="primaryButton">Buat kode</button>
+          </form>
+          {generated && <div className="secretBox"><small>Kode hanya tampil sekali</small><code>{generated.code}</code><button className="secondaryButton" onClick={() => navigator.clipboard.writeText(generated.code)}>Salin</button></div>}
+        </article>}
+      </section>
+    </AdminShell>
+  );
+}
+

@@ -1,0 +1,17 @@
+:8080 {
+	@other_host not host localhost 127.0.0.1
+	respond @other_host 403
+	@other_origin {
+		header Upgrade websocket
+		not header_regexp Origin ^http://(localhost|127[.]0[.]0[.]1):{$SCRCPY_BROWSER_PORT}$
+	}
+	respond @other_origin 403
+	basic_auth {
+		operator {$SCRCPY_BROWSER_PASSWORD_HASH}
+	}
+	header Cache-Control "no-store"
+	reverse_proxy scrcpy-pilot:6080 {
+		header_up -Authorization
+		stream_timeout 10m
+	}
+}

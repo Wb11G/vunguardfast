@@ -1,0 +1,15 @@
+services:
+  admin:
+    ports: !reset []
+  scrcpy-entry:
+    image: caddy:2.10-alpine
+    ports:
+      - "127.0.0.1:${LOCAL_ADMIN_PORT:-3000}:8080"
+    volumes:
+      - ./infra/scrcpy-pilot/Caddyfile.dashboard:/etc/caddy/Caddyfile:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      admin:
+        condition: service_healthy
+    networks: [internal]

@@ -1,0 +1,28 @@
+services:
+  backend:
+    environment:
+      VENDGUARD_SCRCPY_DEVICE_ID: ${VENDGUARD_SCRCPY_DEVICE_ID:?isi UUID perangkat VendGuard}
+    networks: [internal, scrcpy]
+  scrcpy:
+    platform: linux/amd64
+    build: ./infra/scrcpy-pilot
+    init: true
+    entrypoint: ["python3", "/opt/scrcpy/session.py"]
+    environment:
+      SCRCPY_TARGET: ${SCRCPY_TARGET:?isi endpoint ADB privat}
+      SCRCPY_DEVICE_SERIAL: ${SCRCPY_DEVICE_SERIAL:?isi serial firmware Android}
+    volumes:
+      - type: bind
+        source: ${SCRCPY_ADB_KEY_FILE:?isi path kunci ADB yang diotorisasi}
+        target: /run/vendguard/adbkey
+        read_only: true
+        bind:
+          create_host_path: false
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+    networks: [scrcpy]
+
+networks:
+  scrcpy:
+    driver: bridge

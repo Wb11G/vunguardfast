@@ -1,0 +1,73 @@
+name: vendguard
+
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?wajib diisi}
+      POSTGRES_USER: ${POSTGRES_USER:?wajib diisi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?wajib diisi}
+    volumes:
+      - vendguard-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    environment:
+      PORT: 8080
+      PGHOST: postgres
+      PGPORT: 5432
+      PGDATABASE: ${POSTGRES_DB}
+      PGUSER: ${POSTGRES_USER}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGSSLMODE: disable
+      JWT_SECRET: ${JWT_SECRET:?wajib diisi}
+      JWT_ISSUER: ${JWT_ISSUER:-vendguard-api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-vendguard-admin}
+      JWT_TTL_MINUTES: ${JWT_TTL_MINUTES:-480}
+      BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:?wajib diisi}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:?wajib diisi}
+      DEVICE_ONLINE_WINDOW_SECONDS: ${DEVICE_ONLINE_WINDOW_SECONDS:-90}
+      ACTION_TTL_SECONDS: ${ACTION_TTL_SECONDS:-120}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/health/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [internal]
+
+  admin:
+    build:
+      context: ./admin
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      BACKEND_INTERNAL_URL: ${BACKEND_INTERNAL_URL:-http://backend:8080}
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/login"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [internal]
+
+volumes:
+  vendguard-postgres:
+
+networks:
+  internal:
+    driver: bridge
+

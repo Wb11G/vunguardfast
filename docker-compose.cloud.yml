@@ -1,0 +1,31 @@
+services:
+  postgres:
+    restart: always
+  backend:
+    restart: always
+  admin:
+    restart: always
+  caddy:
+    image: caddy:2.10-alpine
+    restart: always
+    environment:
+      DOMAIN: ${DOMAIN:?wajib diisi}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      admin:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    networks: [internal]
+
+volumes:
+  caddy-data:
+  caddy-config:
+
