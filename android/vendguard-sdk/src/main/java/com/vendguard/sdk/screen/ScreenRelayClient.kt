@@ -21,7 +21,7 @@ import kotlin.coroutines.resumeWithException
 
 @Serializable
 internal data class ScreenRequest(val id: String, val operator: String, val quality: Int = 720,
-    val codec: String = "jpeg", val fps: Int = 30)
+    val codec: String = "jpeg", val fps: Int = 30, val keepalive: Boolean = false)
 
 internal data class VideoPacket(val bytes: ByteArray, val key: Boolean)
 
@@ -52,7 +52,7 @@ internal class ScreenRelayClient(registration: VendGuardRegistration) {
         .followRedirects(false)
         .build()
 
-    suspend fun pending(): ScreenRequest? = http.get("/api/v1/device/screen/request?quality=1&video=1", headers)
+    suspend fun pending(): ScreenRequest? = http.get("/api/v1/device/screen/request?quality=1&video=1&keepalive=1", headers)
         .takeIf(String::isNotBlank)?.let { Json.decodeFromString<ScreenRequest>(it) }
 
     suspend fun start(id: String, codec: String = "jpeg") {
@@ -61,17 +61,18 @@ internal class ScreenRelayClient(registration: VendGuardRegistration) {
     suspend fun stop(id: String) { http.post(endpoint(id, "stop"), "{}", headers) }
     suspend fun nextInput(id: String): ScreenInput? = http.get(endpoint(id, "input"), headers)
         .takeIf(String::isNotBlank)?.let { Json.decodeFromString<ScreenInput>(it) }
+    suspend fun checkSession(id: String) { http.get(endpoint(id, "input") + "?watch=1", headers) }
     suspend fun send(id: String, jpeg: ByteArray) {
         http.postBytes(endpoint(id, "frame"), jpeg, "image/jpeg", headers)
     }
 
-    suspend fun sendVideo(id: String, next: () -> VideoPacket?) = suspendCancellableCoroutine<Unit> { continuation ->
+    suspend fun sendVideo(id: String, keepalive: Boolean, next: () -> VideoPacket?) = suspendCancellableCoroutine<Unit> { continuation ->
         val body = object : RequestBody() {
             override fun contentType() = "application/octet-stream".toMediaType()
             override fun writeTo(sink: BufferedSink) {
                 while (continuation.isActive) {
                     val packet = next() ?: break
-                    if (packet.bytes.isEmpty() || packet.bytes.size > 1 shl 20) continue
+                    if (packet.bytes.size > 1 shl 20) continue
                     sink.writeInt(packet.bytes.size)
                     sink.writeByte(if (packet.key) 1 else 0)
                     sink.write(packet.bytes)
@@ -79,7 +80,8 @@ internal class ScreenRelayClient(registration: VendGuardRegistration) {
                 }
             }
         }
-        val request = Request.Builder().url(base + endpoint(id, "h264"))
+        val query = if (keepalive) "?keepalive=1" else ""
+        val request = Request.Builder().url(base + endpoint(id, "h264") + query)
             .post(body).apply { headers.forEach { (name, value) -> header(name, value) } }.build()
         val call = videoHttp.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }

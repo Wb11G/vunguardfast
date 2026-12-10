@@ -14,7 +14,7 @@ import (
 	"github.com/google/uuid"
 )
 
-const scrcpyLifetime = 10 * time.Minute
+const scrcpyViewerJoinTimeout = 45 * time.Second
 
 type scrcpyRelay struct {
 	server   *server
@@ -92,7 +92,7 @@ func (relay *scrcpyRelay) start(w http.ResponseWriter, r *http.Request, actor us
 	if status != 204 {
 		return conflict("Layanan scrcpy belum siap. Coba lagi sebentar.")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), scrcpyLifetime)
+	ctx, cancel := context.WithCancel(context.Background())
 	session := &scrcpySession{id: uuid.NewString(), owner: actor.ID, ctx: ctx, cancel: cancel}
 	if err := recordAudit(r.Context(), relay.server.db, actor.ID, "SCRCPY_STARTED", "device", relay.device.String(), M{"sessionId": session.id}); err != nil {
 		cancel()
@@ -100,8 +100,16 @@ func (relay *scrcpyRelay) start(w http.ResponseWriter, r *http.Request, actor us
 		return err
 	}
 	relay.active = session
+	joinDeadline := time.AfterFunc(scrcpyViewerJoinTimeout, func() {
+		relay.mu.Lock()
+		defer relay.mu.Unlock()
+		if relay.active == session && !session.streaming {
+			cancel()
+		}
+	})
 	go func() {
 		<-ctx.Done()
+		joinDeadline.Stop()
 		relay.end(session)
 	}()
 	writeJSON(w, 201, M{"sessionId": session.id})

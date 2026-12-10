@@ -19,8 +19,9 @@ import (
 
 const (
 	screenRequestTTL     = 2 * time.Minute
-	screenActiveTTL      = 10 * time.Minute
-	screenViewerTTL      = 12 * time.Second
+	screenViewerTTL      = 90 * time.Second
+	screenVideoIdle      = 20 * time.Second
+	screenStreamWrite    = 10 * time.Second
 	screenFrameTTL       = 5 * time.Second
 	screenMaxBytes       = 2 << 20
 	screenMaxSessions    = 16
@@ -38,7 +39,7 @@ type screenSession struct {
 	ID           uuid.UUID
 	Owner        string
 	Operator     string
-	Expires      time.Time
+	RequestUntil time.Time
 	Active       bool
 	ViewerUntil  time.Time
 	Frame        []byte
@@ -65,9 +66,17 @@ type screenInput struct {
 
 var screenEnded = &httpError{410, "screen_ended", "Sesi layar sudah berakhir"}
 
+func (session *screenSession) renewViewer(now time.Time) time.Time {
+	session.ViewerUntil = now.Add(screenViewerTTL)
+	if !session.Active && session.RequestUntil.Before(session.ViewerUntil) {
+		return session.RequestUntil
+	}
+	return session.ViewerUntil
+}
+
 func (relay *screenRelay) removeExpired(now time.Time) {
 	for device, session := range relay.sessions {
-		if !now.Before(session.Expires) || (session.Active && !now.Before(session.ViewerUntil)) {
+		if !now.Before(session.ViewerUntil) || (!session.Active && !now.Before(session.RequestUntil)) {
 			delete(relay.sessions, device)
 		} else if len(session.Frame) > 0 && now.Sub(session.FrameAt) >= screenFrameTTL {
 			session.Frame = nil
@@ -172,7 +181,7 @@ func (relay *screenRelay) request(w http.ResponseWriter, r *http.Request, actor 
 	if len(relay.sessions) >= screenMaxSessions {
 		return &httpError{503, "screen_capacity", "Kapasitas sesi layar sedang penuh"}
 	}
-	session := &screenSession{ID: uuid.New(), Owner: actor.ID, Operator: actor.Username, Quality: options.Quality, Codec: options.Codec, TargetFPS: options.FPS, Expires: now.Add(screenRequestTTL), ViewerUntil: now.Add(screenViewerTTL)}
+	session := &screenSession{ID: uuid.New(), Owner: actor.ID, Operator: actor.Username, Quality: options.Quality, Codec: options.Codec, TargetFPS: options.FPS, RequestUntil: now.Add(screenRequestTTL), ViewerUntil: now.Add(screenViewerTTL)}
 	if err := recordAudit(r.Context(), relay.server.db, actor.ID, "SCREEN_REQUESTED", "device", device.String(), M{"screenId": session.ID, "quality": session.Quality}); err != nil {
 		return err
 	}
@@ -201,12 +210,12 @@ func (relay *screenRelay) webAccess(r *http.Request, actor user, operation func(
 func (relay *screenRelay) status(w http.ResponseWriter, r *http.Request, actor user) error {
 	var result M
 	err := relay.webAccess(r, actor, func(device uuid.UUID, session *screenSession, now time.Time) error {
-		session.ViewerUntil = now.Add(screenViewerTTL)
+		expires := session.renewViewer(now)
 		state := "PENDING"
 		if session.Active {
 			state = "ACTIVE"
 		}
-		result = M{"state": state, "expiresAt": session.Expires.UTC(), "sequence": 0, "quality": session.Quality, "codec": session.Codec, "fps": session.TargetFPS}
+		result = M{"state": state, "expiresAt": expires.UTC(), "sequence": 0, "quality": session.Quality, "codec": session.Codec, "fps": session.TargetFPS}
 		if session.Frame != nil || session.Codec == "h264" {
 			result["sequence"] = session.Seq
 		}
@@ -237,6 +246,21 @@ func (relay *screenRelay) download(w http.ResponseWriter, r *http.Request, actor
 	return nil
 }
 
+// Bound each write without imposing a deadline on the entire stream.
+func flushScreen(w http.ResponseWriter, write func() error) error {
+	controller := http.NewResponseController(w)
+	if err := controller.SetWriteDeadline(time.Now().Add(screenStreamWrite)); err != nil {
+		return err
+	}
+	if err := write(); err != nil {
+		return err
+	}
+	if err := controller.Flush(); err != nil {
+		return err
+	}
+	return controller.SetWriteDeadline(time.Time{})
+}
+
 // One authenticated multipart response carries successive JPEG frames without browser polling.
 func (relay *screenRelay) stream(w http.ResponseWriter, r *http.Request, actor user) error {
 	device, id, err := webScreenIDs(r)
@@ -246,18 +270,12 @@ func (relay *screenRelay) stream(w http.ResponseWriter, r *http.Request, actor u
 	if err := relay.webAccess(r, actor, func(_ uuid.UUID, _ *screenSession, _ time.Time) error { return nil }); err != nil {
 		return err
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		return &httpError{500, "stream_unavailable", "Streaming tidak tersedia"}
-	}
-	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(11 * time.Minute)); err != nil {
-		return err
-	}
 	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=vendguardframe")
 	w.Header().Set("Cache-Control", "no-store, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	flusher.Flush()
+	if err := flushScreen(w, func() error { w.WriteHeader(http.StatusOK); return nil }); err != nil {
+		return nil
+	}
 	ticker := time.NewTicker(80 * time.Millisecond)
 	defer ticker.Stop()
 	lastSeq := 0
@@ -272,7 +290,6 @@ func (relay *screenRelay) stream(w http.ResponseWriter, r *http.Request, actor u
 				if session.Owner != actor.ID {
 					return missing("Sesi layar tidak ditemukan")
 				}
-				session.ViewerUntil = now.Add(screenViewerTTL)
 				if session.Active && session.Frame != nil && session.Seq != lastSeq {
 					frame, seq = session.Frame, session.Seq
 				}
@@ -284,16 +301,18 @@ func (relay *screenRelay) stream(w http.ResponseWriter, r *http.Request, actor u
 			if frame == nil {
 				continue
 			}
-			if _, err := fmt.Fprintf(w, "--vendguardframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(frame)); err != nil {
+			if err := flushScreen(w, func() error {
+				if _, err := fmt.Fprintf(w, "--vendguardframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(frame)); err != nil {
+					return err
+				}
+				if _, err := w.Write(frame); err != nil {
+					return err
+				}
+				_, err := w.Write([]byte("\r\n"))
+				return err
+			}); err != nil {
 				return nil
 			}
-			if _, err := w.Write(frame); err != nil {
-				return nil
-			}
-			if _, err := w.Write([]byte("\r\n")); err != nil {
-				return nil
-			}
-			flusher.Flush()
 			lastSeq = seq
 		}
 	}
@@ -313,7 +332,6 @@ func (relay *screenRelay) videoStream(w http.ResponseWriter, r *http.Request, ac
 		}
 		session.VideoPackets = packets
 		session.DropUntilKey = true
-		session.ViewerUntil = now.Add(screenViewerTTL)
 		return nil
 	})
 	if err != nil {
@@ -325,35 +343,40 @@ func (relay *screenRelay) videoStream(w http.ResponseWriter, r *http.Request, ac
 		}
 		return nil
 	})
-	if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(11 * time.Minute)); err != nil {
-		return err
-	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store, no-transform")
 	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-	flusher := w.(http.Flusher)
-	flusher.Flush()
+	if err := flushScreen(w, func() error { w.WriteHeader(http.StatusOK); return nil }); err != nil {
+		return nil
+	}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	lastWrite := time.Now()
+	writePacket := func(packet []byte) error {
+		lastWrite = time.Now()
+		return flushScreen(w, func() error { _, err := w.Write(packet); return err })
+	}
 	for {
 		select {
 		case <-r.Context().Done():
 			return nil
 		case packet := <-packets:
-			if _, err := w.Write(packet); err != nil {
+			if err := writePacket(packet); err != nil {
 				return nil
 			}
-			flusher.Flush()
 		case <-ticker.C:
 			if err := relay.withSession(device, id, func(session *screenSession, now time.Time) error {
 				if session.Owner != actor.ID {
 					return screenEnded
 				}
-				session.ViewerUntil = now.Add(screenViewerTTL)
 				return nil
 			}); err != nil {
 				return nil
+			}
+			if r.URL.Query().Get("keepalive") == "1" && time.Since(lastWrite) >= 5*time.Second {
+				if err := writePacket(make([]byte, 5)); err != nil {
+					return nil
+				}
 			}
 		}
 	}
@@ -399,6 +422,9 @@ func (relay *screenRelay) nextInput(w http.ResponseWriter, r *http.Request) erro
 	err := relay.deviceAccess(r, func(_ uuid.UUID, session *screenSession, now time.Time) error {
 		if !session.Active {
 			return screenEnded
+		}
+		if r.URL.Query().Get("watch") == "1" {
+			return nil
 		}
 		for len(session.Inputs) > 0 {
 			candidate := session.Inputs[0]
@@ -471,6 +497,9 @@ func (relay *screenRelay) pending(w http.ResponseWriter, r *http.Request) error 
 			response["codec"] = session.Codec
 			response["fps"] = session.TargetFPS
 		}
+		if r.URL.Query().Get("keepalive") == "1" {
+			response["keepalive"] = true
+		}
 	}
 	relay.mu.Unlock()
 	if response == nil {
@@ -523,8 +552,6 @@ func (relay *screenRelay) start(w http.ResponseWriter, r *http.Request) error {
 		}
 		session.Active = true
 		session.Codec = options.Codec
-		session.Expires = now.Add(screenActiveTTL)
-		time.AfterFunc(screenActiveTTL, relay.sweep)
 		relay.expireFrame(device, session.ID)
 		return nil
 	})
@@ -535,9 +562,6 @@ func (relay *screenRelay) start(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (relay *screenRelay) uploadVideo(w http.ResponseWriter, r *http.Request) error {
-	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(11 * time.Minute)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		return err
-	}
 	if err := relay.deviceAccess(r, func(_ uuid.UUID, session *screenSession, _ time.Time) error {
 		if !session.Active || session.Codec != "h264" {
 			return conflict("Sesi H.264 tidak aktif")
@@ -551,8 +575,20 @@ func (relay *screenRelay) uploadVideo(w http.ResponseWriter, r *http.Request) er
 	}
 	device, _ := uuid.Parse(r.Header.Get("X-Device-Id"))
 	id, _ := uuid.Parse(r.PathValue("session"))
+	controller := http.NewResponseController(w)
+	if err := controller.SetWriteDeadline(time.Time{}); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
+	idle := screenVideoIdle
+	if r.URL.Query().Get("keepalive") != "1" {
+		// Older APKs don't send idle packets and still limit their own capture duration.
+		idle = 12 * time.Minute
+	}
 	var header [5]byte
 	for {
+		if err := controller.SetReadDeadline(time.Now().Add(idle)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return err
+		}
 		_, err := io.ReadFull(r.Body, header[:])
 		if errors.Is(err, io.EOF) {
 			w.WriteHeader(http.StatusNoContent)
@@ -562,7 +598,7 @@ func (relay *screenRelay) uploadVideo(w http.ResponseWriter, r *http.Request) er
 			return invalid("Paket video terpotong")
 		}
 		size := binary.BigEndian.Uint32(header[:4])
-		if size == 0 || size > screenVideoMaxPacket || header[4] > 1 {
+		if size > screenVideoMaxPacket || header[4] > 1 || (size == 0 && header[4] != 0) {
 			return invalid("Paket video tidak valid")
 		}
 		packet := make([]byte, 5+size)
@@ -573,6 +609,9 @@ func (relay *screenRelay) uploadVideo(w http.ResponseWriter, r *http.Request) er
 		if err := relay.withSession(device, id, func(session *screenSession, now time.Time) error {
 			if !session.Active || session.Codec != "h264" {
 				return screenEnded
+			}
+			if size == 0 {
+				return nil
 			}
 			session.Seq++
 			session.FrameAt = now
@@ -585,17 +624,12 @@ func (relay *screenRelay) uploadVideo(w http.ResponseWriter, r *http.Request) er
 				return nil
 			}
 			if key && session.DropUntilKey {
-				for len(ch) > 0 {
-					<-ch
-				}
 				session.DropUntilKey = false
 			}
 			select {
 			case ch <- packet:
 			default:
-				for len(ch) > 0 {
-					<-ch
-				}
+				drainVideoPackets(ch)
 				session.DropUntilKey = true
 				if key {
 					ch <- packet
@@ -605,6 +639,16 @@ func (relay *screenRelay) uploadVideo(w http.ResponseWriter, r *http.Request) er
 			return nil
 		}); err != nil {
 			return err
+		}
+	}
+}
+
+func drainVideoPackets(ch chan []byte) {
+	for {
+		select {
+		case <-ch:
+		default:
+			return
 		}
 	}
 }

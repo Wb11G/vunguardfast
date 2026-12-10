@@ -80,6 +80,10 @@ export function H264Player({ src, onReady, onFps, onError, onPointerDown, onPoin
         let offset = 0;
         while (joined.length - offset >= 5) {
           const size = new DataView(joined.buffer, joined.byteOffset + offset, 4).getUint32(0);
+          if (size === 0 && joined[offset + 4] === 0) {
+            offset += 5;
+            continue;
+          }
           if (size < 1 || size > 1_048_576) throw new Error("Paket video tidak valid.");
           if (joined.length - offset < size + 5) break;
           const key = joined[offset + 4] === 1;

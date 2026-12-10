@@ -12,9 +12,11 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import com.vendguard.sdk.VendGuardEnrollment
+import com.vendguard.sdk.model.VendGuardRegistration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -25,8 +27,8 @@ import kotlinx.coroutines.launch
 class ScreenRequestMonitorService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val manager get() = getSystemService(NotificationManager::class.java)
-    private var monitoring = false
-    private var lastRequestId: String? = null
+    private var monitorJob: Job? = null
+    private var monitorRegistration: VendGuardRegistration? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -54,10 +56,13 @@ class ScreenRequestMonitorService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (!monitoring) {
-            monitoring = true
-            scope.launch {
+        if (monitorJob?.isActive != true || monitorRegistration != registration) {
+            monitorJob?.cancel()
+            manager.cancel(REQUEST_ID)
+            monitorRegistration = registration
+            monitorJob = scope.launch {
                 val relay = ScreenRelayClient(registration)
+                var lastRequestId: String? = null
                 while (isActive) {
                     try {
                         val request = if (ScreenShareService.running) null else relay.pending()

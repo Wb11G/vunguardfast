@@ -32,6 +32,12 @@ Tidak ada izin umum yang membuat aplikasi kebal dari penghentian pada semua Andr
 
 Host produksi juga harus mengecualikan preference VendGuard dari backup bila backup aplikasi tetap diaktifkan.
 
+### Ganti Base URL perangkat yang sudah terdaftar
+
+Gunakan pengaturan ini saat mengganti alamat LAN dengan domain HTTPS atau [URL ngrok](NGROK.md) untuk deployment VendGuard yang sama. Di demo XML atau Compose, ubah **Base URL VendGuard** lalu pilih **Simpan Base URL → Periksa dan simpan**. Gunakan skema dan host, serta port jika diperlukan. Contohnya `https://nama-anda.ngrok-free.app` atau `http://192.168.1.20:8080` untuk build debug di LAN. Selesaikan sesi berbagi layar aktif sebelum mengganti alamat.
+
+Host yang memakai SDK memanggil `VendGuardEnrollment(context, VendGuardConfig(url)).updateBaseUrl()` dari pengaturan provisioning yang hanya bisa diakses petugas. Gunakan URL yang dikendalikan organisasi karena pemeriksaan registrasi mengirim kredensial perangkat ke alamat itu. SDK mengecek health dan akses perangkat sebelum menyimpan. Setelah berhasil, hentikan agen lama, buat dan mulai agen dari registrasi yang dikembalikan, lalu panggil `ScreenShareConsent.startBackgroundMonitoring(context)` dari Activity yang terlihat. Demo menjalankan langkah tersebut otomatis. ID, token, lokasi, dan daftar aksi perangkat tetap memakai registrasi yang sudah ada.
+
 ## XML
 
 Lihat `demo-xml`. Activity membaca field server, enrollment code, dan nama mesin, lalu memanggil API SDK. UI, validasi tombol ganda, dan pesan operasional tetap tanggung jawab aplikasi host.
@@ -76,7 +82,7 @@ Layar dikirim sebagai JPEG tanpa audio. Tampilan dapat memiliki bidang kosong at
 
 Dashboard menyediakan preset **420p**, **720p** (default), dan **1080p**, serta target **30/60 FPS** sebelum sesi diminta. Profil membatasi sisi panjang gambar masing-masing hingga 750, 1280, dan 1920 piksel sambil mempertahankan rasio perangkat; gambar tidak diperbesar bila layar fisik lebih kecil. Pilihan terkunci selama sesi agar token MediaProjection tidak dipakai ulang. Pada browser WebCodecs di konteks aman (HTTPS atau `localhost`), APK terbaru menghubungkan permukaan MediaProjection langsung ke encoder H.264 Android. Paket H.264 lewat satu unggahan panjang dan satu unduhan panjang, lalu didekode pada canvas browser. Jika browser tidak mendukung WebCodecs atau encoder perangkat tidak tersedia, sesi memakai JPEG berkelanjutan. FPS H.264 yang tampil dihitung dari frame yang benar-benar didekode browser. Layar diam dapat menghasilkan FPS rendah karena Android tidak perlu mengodekan gambar yang tidak berubah. Target 60 FPS dan 1080p memerlukan kemampuan encoder, CPU/GPU, dan jaringan yang memadai; hasil tidak dijamin pada semua perangkat. Mulai uji dari 720p/30 FPS.
 
-Pengamatan layar memakai MediaProjection. Aksi kiosk tetap memakai allowlist host. Klik dan geser pada sesi layar memakai layanan aksesibilitas yang diaktifkan saat provisioning. [Integrasi scrcpy opsional](SCRCPY_DASHBOARD.md) menyediakan keyboard dan kontrol lengkap setelah ADB diotorisasi. Sesi MediaProjection yang sudah aktif tetap berjalan ketika pengguna menekan Home, sampai dihentikan, layar dikunci, Android menghentikan proses, atau batas waktu sesi tercapai.
+Pengamatan layar memakai MediaProjection. Aksi kiosk tetap memakai allowlist host. Klik dan geser pada sesi layar memakai layanan aksesibilitas yang diaktifkan saat provisioning. [Integrasi scrcpy opsional](SCRCPY_DASHBOARD.md) menyediakan keyboard dan kontrol lengkap setelah ADB diotorisasi. Dengan APK, backend, dan dashboard terbaru, sesi MediaProjection tetap berjalan di Home selama halaman detail perangkat mengirim pemeriksaan status terautentikasi. Sesi ditutup setelah 90 detik tanpa pemeriksaan status, atau ketika dihentikan dari web atau Android, layar dikunci, atau sistem menghentikan MediaProjection.
 
 ### Uji permintaan saat aplikasi di belakang
 

@@ -33,7 +33,7 @@ class Controller(BaseHTTPRequestHandler):
             child = Controller.process
             if child is not None and child.poll() is None:
                 return self.respond(409)
-            Controller.process = subprocess.Popen(["/usr/local/bin/run-scrcpy-pilot"])
+            Controller.process = subprocess.Popen(["/usr/local/bin/run-scrcpy-pilot", "--dashboard"])
         else:
             return self.respond(404)
         self.respond(204)

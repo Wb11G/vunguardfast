@@ -27,20 +27,34 @@
             android:textColor="#536965"
             android:textSize="16sp" />
 
-        <LinearLayout
-            android:id="@+id/enrollmentForm"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical">
-
         <EditText
             android:id="@+id/serverUrl"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
-            android:hint="URL server"
+            android:hint="Base URL VendGuard"
             android:inputType="textUri"
-            android:text="http://10.0.2.2:8080" />
+            android:singleLine="true" />
+
+        <Button
+            android:id="@+id/saveBaseUrlButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Simpan Base URL"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/baseUrlMessage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#143B36"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/enrollmentForm"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
         <EditText
             android:id="@+id/enrollmentCode"

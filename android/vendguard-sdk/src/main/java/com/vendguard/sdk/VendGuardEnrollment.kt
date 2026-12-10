@@ -11,8 +11,13 @@ import com.vendguard.sdk.model.EnrollmentResponse
 import com.vendguard.sdk.model.VendGuardActionType
 import com.vendguard.sdk.model.VendGuardProfile
 import com.vendguard.sdk.model.VendGuardRegistration
+import com.vendguard.sdk.screen.ScreenShareService
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.IOException
 
 class VendGuardEnrollment(
     context: Context,
@@ -61,6 +66,24 @@ class VendGuardEnrollment(
 
     fun load(): VendGuardRegistration? = store.load()
 
+    /** Use only from local provisioning with a trusted Base URL for the same deployment. */
+    suspend fun updateBaseUrl(): VendGuardRegistration {
+        val current = checkNotNull(store.load()) { "Daftarkan perangkat terlebih dahulu." }
+        if (current.baseUrl == config.normalizedBaseUrl) return current
+        check(!ScreenShareService.running) { "Hentikan sesi layar sebelum mengganti Base URL." }
+
+        verifyDeviceBaseUrl(config.normalizedBaseUrl, current.deviceId, current.deviceToken)
+
+        check(!ScreenShareService.running) { "Hentikan sesi layar sebelum mengganti Base URL." }
+        val latest = store.load()
+        check(latest != null && latest.deviceId == current.deviceId &&
+            latest.deviceToken == current.deviceToken && latest.baseUrl == current.baseUrl) {
+            "Registrasi berubah selama pemeriksaan. Buka ulang pengaturan Base URL."
+        }
+        return latest.copy(baseUrl = config.normalizedBaseUrl, allowInsecureLan = config.allowInsecureLan)
+            .also(store::save)
+    }
+
     fun clear() = store.clear()
 
     private fun validateName(value: String): String {
@@ -99,5 +122,33 @@ class VendGuardEnrollment(
         fun clear(context: Context) =
             SecureRegistrationStore(context.applicationContext).clear()
     }
+}
+
+internal suspend fun verifyDeviceBaseUrl(baseUrl: String, deviceId: String, token: String) {
+    val client = HttpClient(baseUrl, timeoutSeconds = 5, retry = false)
+    val health = checkConnection("Server VendGuard tidak siap. Periksa Base URL dan koneksi.") {
+        Json.parseToJsonElement(client.get("/health/ready", emptyMap())) as? JsonObject
+    }
+    check(health?.get("status") == JsonPrimitive("ready")) {
+        "Base URL tidak mengarah ke gateway VendGuard yang siap."
+    }
+    checkConnection("Server baru tidak dapat memverifikasi registrasi perangkat ini.") {
+        val response = client.get("/api/v1/device/screen/request", mapOf(
+            "X-Device-Id" to deviceId,
+            "Authorization" to "Bearer $token",
+        ))
+        if (response.isNotEmpty()) {
+            val request = Json.parseToJsonElement(response) as? JsonObject
+            check(request?.get("id") is JsonPrimitive && request["operator"] is JsonPrimitive)
+        }
+    }
+}
+
+private suspend fun <T> checkConnection(message: String, block: suspend () -> T): T = try {
+    block()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    throw IOException(message, error)
 }
 

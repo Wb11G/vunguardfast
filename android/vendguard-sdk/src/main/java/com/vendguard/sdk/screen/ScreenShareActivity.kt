@@ -27,6 +27,7 @@ class ScreenShareActivity : Activity() {
     private var pendingQuality = 720
     private var pendingCodec = "jpeg"
     private var pendingFps = 30
+    private var pendingKeepalive = false
     private lateinit var message: TextView
     private lateinit var share: Button
 
@@ -36,6 +37,7 @@ class ScreenShareActivity : Activity() {
         pendingQuality = savedInstanceState?.getInt("pendingQuality") ?: 720
         pendingCodec = savedInstanceState?.getString("pendingCodec") ?: "jpeg"
         pendingFps = savedInstanceState?.getInt("pendingFps") ?: 30
+        pendingKeepalive = savedInstanceState?.getBoolean("pendingKeepalive") ?: false
         message = TextView(this).apply {
             text = "Operator harus meminta sesi dari detail perangkat di dashboard."
             textSize = 18f
@@ -108,6 +110,7 @@ class ScreenShareActivity : Activity() {
                 pendingQuality = request.quality
                 pendingCodec = request.codec
                 pendingFps = request.fps
+                pendingKeepalive = request.keepalive
                 startActivityForResult(ScreenShareConsent.createSystemConsentIntent(this@ScreenShareActivity), CONSENT)
             } catch (e: CancellationException) {
                 throw e
@@ -124,6 +127,7 @@ class ScreenShareActivity : Activity() {
         outState.putInt("pendingQuality", pendingQuality)
         outState.putString("pendingCodec", pendingCodec)
         outState.putInt("pendingFps", pendingFps)
+        outState.putBoolean("pendingKeepalive", pendingKeepalive)
         super.onSaveInstanceState(outState)
     }
 
@@ -145,6 +149,7 @@ class ScreenShareActivity : Activity() {
                     .putExtra(ScreenShareService.QUALITY, pendingQuality)
                     .putExtra(ScreenShareService.CODEC, pendingCodec)
                     .putExtra(ScreenShareService.TARGET_FPS, pendingFps)
+                    .putExtra(ScreenShareService.KEEPALIVE, pendingKeepalive)
                     .putExtra(ScreenShareService.CONSENT, data),
             )
             message.text = "Menghubungkan sesi layar. Hentikan kapan saja melalui notifikasi atau tombol di bawah."

@@ -33,6 +33,28 @@ func TestValidation(t *testing.T) {
 	}
 }
 
+func TestScreenSessionFollowsViewer(t *testing.T) {
+	started := time.Now()
+	now := started
+	device, id := uuid.New(), uuid.New()
+	session := &screenSession{ID: id, RequestUntil: started.Add(screenRequestTTL), Active: true}
+	session.renewViewer(now)
+	relay := &screenRelay{sessions: map[uuid.UUID]*screenSession{device: session}, now: func() time.Time { return now }}
+	for now.Before(started.Add(11 * time.Minute)) {
+		now = now.Add(30 * time.Second)
+		if err := relay.withSession(device, id, func(s *screenSession, at time.Time) error {
+			s.renewViewer(at)
+			return nil
+		}); err != nil {
+			t.Fatalf("session ended after %s while viewer was connected: %v", now.Sub(started), err)
+		}
+	}
+	now = now.Add(screenViewerTTL)
+	if err := relay.withSession(device, id, func(*screenSession, time.Time) error { return nil }); err != screenEnded {
+		t.Fatalf("session without viewer = %v, want screenEnded", err)
+	}
+}
+
 func TestFleetPostgres(t *testing.T) {
 	if os.Getenv("VENDGUARD_TEST_DATABASE_URL") == "" {
 		t.Skip("set VENDGUARD_TEST_DATABASE_URL")
@@ -315,8 +337,12 @@ func exerciseFleet(t *testing.T, legacy bool) {
 		t.Fatal("profil video tidak diterima perangkat")
 	}
 	req("POST", videoDevice+"/start", M{"codec": "h264"}, key, did, 204)
-	videoServer := httptest.NewServer(api)
+	videoServer := httptest.NewUnstartedServer(api)
+	videoServer.Config.WriteTimeout = 500 * time.Millisecond
+	videoServer.Start()
+	defer videoServer.Close()
 	videoCtx, videoCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer videoCancel()
 	videoRequest, _ := http.NewRequestWithContext(videoCtx, "GET", videoServer.URL+videoWeb+"/h264", nil)
 	videoRequest.Header.Set("Authorization", "Bearer "+token)
 	videoResponse, err := videoServer.Client().Do(videoRequest)
@@ -326,6 +352,7 @@ func exerciseFleet(t *testing.T, legacy bool) {
 	if videoResponse.StatusCode != 200 || videoResponse.Header.Get("Content-Type") != "application/octet-stream" {
 		t.Fatalf("stream H.264: %d", videoResponse.StatusCode)
 	}
+	defer videoResponse.Body.Close()
 	nal := []byte{0, 0, 0, 1, 0x65, 1, 2, 3}
 	packet := make([]byte, 5+len(nal))
 	binary.BigEndian.PutUint32(packet[:4], uint32(len(nal)))
@@ -335,7 +362,10 @@ func exerciseFleet(t *testing.T, legacy bool) {
 	deltaPacket := make([]byte, 5+len(deltaNAL))
 	binary.BigEndian.PutUint32(deltaPacket[:4], uint32(len(deltaNAL)))
 	copy(deltaPacket[5:], deltaNAL)
-	videoUpload := httptest.NewRequest("POST", videoDevice+"/h264", bytes.NewReader(append(packet, deltaPacket...)))
+	// Send the first video only after the HTTP server's normal write timeout.
+	time.Sleep(600 * time.Millisecond)
+	videoBody := bytes.Join([][]byte{packet, make([]byte, 5), deltaPacket}, nil)
+	videoUpload := httptest.NewRequest("POST", videoDevice+"/h264?keepalive=1", bytes.NewReader(videoBody))
 	videoUpload.Header.Set("X-Device-Id", did)
 	videoUpload.Header.Set("Authorization", "Bearer "+key)
 	videoUpload.Header.Set("Content-Type", "application/octet-stream")
@@ -357,7 +387,6 @@ func exerciseFleet(t *testing.T, legacy bool) {
 	}
 	videoResponse.Body.Close()
 	videoCancel()
-	videoServer.Close()
 	req("POST", videoWeb+"/stop", nil, token, "", 204)
 	path := "/api/v1/devices/" + did + "/actions"
 	req("POST", path, M{"type": "REFRESH_STATUS"}, viewer, "", 403)

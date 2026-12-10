@@ -30,7 +30,7 @@ flowchart LR
 
 **Docker** menjalankan satu layanan scrcpy pada jaringan privat khusus dengan backend. Admin mengaitkan satu ID perangkat VendGuard dengan endpoint serta serial firmware unit melalui konfigurasi Compose. Backend memverifikasi akses operator sebelum memulai sesi. Browser tidak memperoleh endpoint ADB.
 
-**Next.js** menampilkan noVNC di bingkai HP yang sudah ada. Tombol **Mulai kontrol scrcpy** membuka sesi hingga 10 menit. Klik atau fokuskan bingkai untuk mengirim mouse dan keyboard. Sesi berakhir saat dihentikan, saat sambungan kontrol terputus, atau saat masa sesi habis. Aksi host seperti **Diagnostik** tetap memakai antrean VendGuard.
+**Next.js** menampilkan noVNC di bingkai HP yang sudah ada. Tombol **Mulai kontrol scrcpy** membuka sesi. Bingkai harus terhubung dalam 45 detik pertama. Setelah terhubung, sesi berjalan selama sambungan kontrol dan akses operator masih aktif. Klik atau fokuskan bingkai untuk mengirim mouse dan keyboard. Aksi host seperti **Diagnostik** tetap memakai antrean VendGuard.
 
 **Caddy** meneruskan HTTPS dan WebSocket sesi yang sudah diautentikasi. Port ADB hanya dapat dijangkau dari layanan pengelola di jaringan privat. Browser mendapat stream dan input sesi perangkat terpilih. Server mengaudit waktu mulai, waktu berhenti, akun operator, dan ID perangkat. [WebSocket pada Caddy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#streaming).
 

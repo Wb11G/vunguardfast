@@ -92,7 +92,7 @@ Jika hanya memakai emulator Android Studio, `LOCAL_API_BIND` boleh tidak dicantu
    ```
 
    Backend harus berstatus `healthy`. Contoh kolom **PORTS** adalah `192.168.1.20:8080->8080/tcp` dan hasil permintaan dari komputer harus menampilkan `status` bernilai `ready`.
-4. Sambungkan HP ke Wi-Fi yang sama. Pastikan HP dan komputer masing-masing tetap memakai alamat IP sendiri. Buka `http://192.168.1.20:8080/health/ready` di browser HP. Jika muncul `{"status":"ready"}`, isi **URL server** di APK debug dengan `http://192.168.1.20:8080`. Pakai URL dasar tersebut tanpa `/health/ready`.
+4. Sambungkan HP ke Wi-Fi yang sama. Pastikan HP dan komputer masing-masing tetap memakai alamat IP sendiri. Buka `http://192.168.1.20:8080/health/ready` di browser HP. Jika muncul `{"status":"ready"}`, isi **Base URL VendGuard** di APK debug dengan `http://192.168.1.20:8080`. Pakai URL dasar tersebut tanpa `/health/ready`.
 
 ### Atasi HP gagal terhubung lewat Wi-Fi
 
@@ -120,7 +120,7 @@ Jika hanya memakai emulator Android Studio, `LOCAL_API_BIND` boleh tidak dicantu
    ```
 
    Uji ulang dari browser HP. Jika IP HP berubah, perbarui aturan itu dengan `Set-NetFirewallRule -Name 'VendGuard-API-LAN-HP' -RemoteAddress $ipHp` setelah mengisi ulang `$ipHp`.
-4. **Browser HP mendapat `ready`, tetapi aplikasi gagal.** Salin URL dasar yang sama ke **URL server** dan pastikan APK yang terpasang adalah varian **debug** untuk pengujian HTTP lokal. Untuk APK **release**, gunakan URL HTTPS.
+4. **Browser HP mendapat `ready`, tetapi aplikasi gagal.** Salin URL dasar yang sama ke **Base URL VendGuard** dan pastikan APK yang terpasang adalah varian **debug** untuk pengujian HTTP lokal. Untuk APK **release**, gunakan URL HTTPS.
 
 ### Daftarkan perangkat
 
@@ -174,6 +174,8 @@ Setelah enrollment, SDK menyimpan URL server dan token perangkat, lalu memulai k
 Jika perlu rollback, pakai konfigurasi dan image backend lama dengan volume yang sama. Hindari `docker compose down -v` karena opsi itu menghapus volume database.
 
 ## 5. Jalankan di cloud dengan HTTPS
+
+Untuk uji dashboard dan Android dari luar LAN memakai komputer Windows yang sudah menjalankan VendGuard, ikuti [panduan ngrok](NGROK.md).
 
 Siapkan server dengan Docker, arahkan DNS ke server, isi `DOMAIN` dan secret produksi, lalu buka TCP 80 dan 443. UDP 443 opsional untuk HTTP/3. Gunakan file override cloud saja agar PostgreSQL, backend, dan dashboard tetap tanpa port host. Untuk pengaturan firewall dan backup, lihat [panduan deployment](DEPLOYMENT.md).
 

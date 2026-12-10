@@ -61,6 +61,7 @@ class ScreenShareService : Service() {
         val quality = intent?.getIntExtra(QUALITY, 720)?.takeIf { it == 420 || it == 720 || it == 1080 } ?: 720
         val codec = intent?.getStringExtra(CODEC)?.takeIf { it == "h264" } ?: "jpeg"
         val fps = intent?.getIntExtra(TARGET_FPS, 30)?.takeIf { it == 30 || it == 60 } ?: 30
+        val keepalive = intent?.getBooleanExtra(KEEPALIVE, false) ?: false
         val consent = intent?.consentIntent()
         val registration = VendGuardEnrollment.load(this)
         if (id == null || consent == null || registration == null) {
@@ -101,9 +102,7 @@ class ScreenShareService : Service() {
         running = true
         scope.launch {
             try {
-                withTimeoutOrNull(10 * 60 * 1_000L) {
-                    stream(ScreenRelayClient(registration), id, consent, quality, codec, fps)
-                }
+                stream(ScreenRelayClient(registration), id, consent, quality, codec, fps, keepalive)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -115,7 +114,7 @@ class ScreenShareService : Service() {
         return START_NOT_STICKY
     }
 
-    private suspend fun stream(relay: ScreenRelayClient, id: String, consent: Intent, quality: Int, requestedCodec: String, fps: Int) {
+    private suspend fun stream(relay: ScreenRelayClient, id: String, consent: Intent, quality: Int, requestedCodec: String, fps: Int, keepalive: Boolean) {
         val manager = getSystemService(MediaProjectionManager::class.java)
         val projection = manager.getMediaProjection(Activity.RESULT_OK, consent) ?: return
         val callback = object : MediaProjection.Callback() {
@@ -143,13 +142,19 @@ class ScreenShareService : Service() {
                                 while (isActive) {
                                     if (ScreenInputService.isReady()) {
                                         relay.nextInput(id)?.let(ScreenInputService::dispatch)
+                                        delay(150)
+                                    } else {
+                                        if (keepalive) relay.checkSession(id)
+                                        delay(2_000)
                                     }
-                                    delay(150)
                                 }
                             }
                             try {
                                 if (encoder == null) sendFrames(relay, id, reader!!, width, height, quality)
-                                else relay.sendVideo(id) { nextVideoPacket(encoder, scope.coroutineContext[Job]) }
+                                else {
+                                    val streamJob = coroutineContext[Job]
+                                    relay.sendVideo(id, keepalive) { nextVideoPacket(encoder, streamJob, keepalive) }
+                                }
                             } finally { inputPoll.cancel() }
                         }
                     } finally {
@@ -202,11 +207,13 @@ class ScreenShareService : Service() {
 
     private var parameterSets = ByteArray(0)
 
-    private fun nextVideoPacket(codec: MediaCodec, job: Job?): VideoPacket? {
+    private fun nextVideoPacket(codec: MediaCodec, job: Job?, keepalive: Boolean): VideoPacket? {
         val keyguard = getSystemService(KeyguardManager::class.java)
         val power = getSystemService(PowerManager::class.java)
         val info = MediaCodec.BufferInfo()
+        val idleUntil = SystemClock.elapsedRealtime() + 5_000
         while (job?.isActive == true && canShowNotification() && power.isInteractive && !keyguard.isKeyguardLocked) {
+            if (keepalive && SystemClock.elapsedRealtime() >= idleUntil) return VideoPacket(ByteArray(0), false)
             val index = codec.dequeueOutputBuffer(info, 10_000)
             if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 val format = codec.outputFormat
@@ -331,6 +338,7 @@ class ScreenShareService : Service() {
         const val QUALITY = "com.vendguard.screen.quality"
         const val CODEC = "com.vendguard.screen.codec"
         const val TARGET_FPS = "com.vendguard.screen.fps"
+        const val KEEPALIVE = "com.vendguard.screen.keepalive"
         const val CONSENT = "com.vendguard.screen.consent"
         private const val STOP = "com.vendguard.screen.stop"
         private const val CHANNEL = "vendguard_screen"

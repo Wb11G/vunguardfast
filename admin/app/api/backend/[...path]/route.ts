@@ -28,6 +28,7 @@ async function forward(request: NextRequest, context: Context) {
     body: hasBody ? await request.arrayBuffer() : undefined,
     cache: "no-store",
     redirect: "manual",
+    signal: request.signal,
   });
   return new NextResponse(response.status === 204 ? null : response.body, {
     status: response.status,

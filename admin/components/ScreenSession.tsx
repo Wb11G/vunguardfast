@@ -100,7 +100,7 @@ export function ScreenSession({ device, canOperate, actionQueued }: {
           setActiveCodec(status.codec === "h264" ? "h264" : "jpeg");
           if (status.codec === "h264") {
             setImage("");
-            setVideo((current) => current || "/api/backend/api/v1" + path + "/h264");
+            setVideo((current) => current || "/api/backend/api/v1" + path + "/h264?keepalive=1");
           } else {
             setVideo("");
             setImage((current) => current || "/api/backend/api/v1" + path + "/stream");

@@ -49,9 +49,14 @@ done
 xdpyinfo -display "$DISPLAY" >/dev/null
 x11vnc -display "$DISPLAY" -localhost -nopw -rfbport 5900 -once -timeout 45 -noshm -noclipboard -nosel &
 vnc_pid=$!
-timeout 610s /opt/scrcpy/scrcpy --serial "$SCRCPY_TARGET" --fullscreen \
+dashboard_mode="${1:-}"
+set -- /opt/scrcpy/scrcpy --serial "$SCRCPY_TARGET" --fullscreen \
     --window-title="VendGuard Scrcpy" --render-driver=software --max-size=1100 \
-    --max-fps=20 --no-audio --no-clipboard-autosync --time-limit=600 &
+    --max-fps=20 --no-audio --no-clipboard-autosync
+if [ "$dashboard_mode" != "--dashboard" ]; then
+    set -- timeout 610s "$@" --time-limit=600
+fi
+"$@" &
 scrcpy_pid=$!
 # Xvfb has no window manager, so give the scrcpy window keyboard focus once it is visible.
 for attempt in 1 2 3 4 5 6 7 8; do

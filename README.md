@@ -199,7 +199,7 @@ Pilih kualitas **420p**, **720p**, atau **1080p** dan target **30/60 FPS** sebel
 3. APK baru menjalankan pemantau dengan notifikasi tetap setelah enrollment. Saat aplikasi di Home, Android 7–9 mencoba membuka persetujuan langsung; Android 10+ menampilkan notifikasi **Permintaan berbagi layar VendGuard**. Ketuk notifikasi, periksa operator, lalu setujui dialog Android. Izin notifikasi Android 13+ perlu disetujui sekali saat setup.
 4. Lihat layar di dashboard. Klik, geser, dan tombol perangkat di bawah gambar tersedia jika **Kendali sentuh VendGuard** telah diaktifkan sekali di Pengaturan Aksesibilitas. Perintah aplikasi tersedia di panel **Aksi aplikasi**. Hentikan sesi dari web, tombol lokal, atau notifikasi Android.
 
-Sesi berlangsung maksimum 10 menit dan tetap berjalan saat aplikasi berada di Home. Backend menyimpan satu gambar terbaru per sesi di RAM. Persetujuan MediaProjection lama tidak dapat digunakan untuk memulai sesi baru tanpa dialog Android. Keyboard lintas aplikasi memerlukan integrasi enterprise tambahan; `EnterpriseScreenShareAdapter` tersedia untuk integrasi tersebut. [Langkah uji latar belakang dan batasan Android](docs/ANDROID_INTEGRATION.md#uji-permintaan-saat-aplikasi-di-belakang).
+Setelah disetujui, sesi layar berjalan selama halaman detail perangkat tetap terhubung dan akun operator masih valid, termasuk ketika perangkat Android berada di Home. Jika halaman berhenti memperbarui status, backend menutup sesi setelah sekitar 90 detik. Sesi juga berakhir bila dihentikan dari web atau Android, atau bila Android menghentikan MediaProjection. Setiap sesi baru memerlukan dialog Android. [Langkah uji latar belakang dan batasan Android](docs/ANDROID_INTEGRATION.md#uji-permintaan-saat-aplikasi-di-belakang).
 
 Untuk menjaga koneksi setelah aplikasi masuk ke latar belakang, demo meminta pengecualian optimasi baterai Android sekali saat setup, menyediakan tombol untuk mengulangnya, serta menjadwalkan pemulihan monitor sekitar setiap 15 menit bila proses dibuang sistem. Setelah memasang APK baru, buka aplikasi sekali dan pastikan status optimasi baterai **sudah dikecualikan** serta notifikasi tetap VendGuard terlihat. Android dan firmware dapat menunda pekerjaan pemulihan; **Paksa berhenti** tetap memerlukan pembukaan aplikasi manual. [Langkah setup lengkap](docs/ANDROID_INTEGRATION.md#setup-agar-koneksi-latar-belakang-lebih-tahan).
 
@@ -241,6 +241,8 @@ BACKEND_INTERNAL_URL=http://127.0.0.1:8080 pnpm start
 Browser tidak menerima JWT backend. Next.js menyimpan token dalam cookie HttpOnly, SameSite Strict, dan Secure saat berada di belakang HTTPS.
 
 ## Deployment cloud dengan HTTPS
+
+Untuk membuka dashboard dan API Android dari luar jaringan lokal saat uji coba, gunakan satu URL HTTPS melalui [panduan ngrok di Windows](docs/NGROK.md).
 
 1. Sediakan VM Linux dengan Docker, storage persisten, DNS A/AAAA, dan backup.
 2. Arahkan `DOMAIN` ke IP VM.
