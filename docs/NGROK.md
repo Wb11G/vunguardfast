@@ -1,6 +1,6 @@
 # Akses VendGuard dari internet dengan ngrok
 
-Gunakan panduan ini untuk uji dari luar Wi-Fi kantor tanpa memindahkan Docker atau membuka port di router. Host yang menjalankan VendGuard dan agen ngrok harus tetap menyala, terhubung ke internet, dan tidak masuk mode tidur.
+Gunakan panduan ini untuk uji dari luar Wi-Fi tanpa membuka port di router. Host yang menjalankan VendGuard dan agen ngrok harus tetap menyala, terhubung ke internet, dan tidak masuk mode tidur.
 
 Satu URL HTTPS melayani dashboard dan Android. Caddy meneruskan `/api/v1/device/*` serta `/health/*` ke backend Go. Halaman dashboard dan API browser diteruskan ke Next.js. PostgreSQL dan ADB tetap di luar tunnel.
 
@@ -8,15 +8,59 @@ Satu URL HTTPS melayani dashboard dan Android. Caddy meneruskan `/api/v1/device/
 
 | Lingkungan | Menjalankan stack VendGuard | Menjalankan ngrok | Catatan |
 |---|---|---|---|
-| Windows | Docker Desktop | Windows | Jalur yang dijelaskan lengkap pada panduan ini. |
-| macOS/Linux | Docker | Host yang sama | Gunakan padanan shell dan pasang ngrok sesuai OS. |
+| Windows | Docker Compose atau native Go/Node/PostgreSQL | Windows | Langkah Docker ada di bawah; konfigurasi native ada di [panduan konfigurasi](CONFIGURATION.md#6-jalankan-tanpa-docker). |
+| macOS | Docker Compose atau native Go/Node/PostgreSQL | macOS | Gunakan Terminal dan ngrok CLI macOS; gateway Caddy tetap menyatukan dashboard dan API. |
+| Linux | Docker Compose atau native Go/Node/PostgreSQL | Linux | Gunakan shell distro; gateway Caddy tetap menyatukan dashboard dan API. |
 | Andronix di Android | Go, Next.js, dan PostgreSQL Dev Pack native | Andronix | Ikuti [panduan Andronix tanpa Docker](ANDRONIX.md); Caddy menyatukan frontend dan API pada satu port untuk satu tunnel. |
 
 Untuk VendGuard yang berjalan di Docker Desktop Windows, jalankan ngrok di Windows juga. Perintah `ngrok http http://127.0.0.1:8787` harus dijalankan pada host yang sama dengan gateway. `127.0.0.1` di Andronix menunjuk ke lingkungan Android/Andronix, bukan ke Windows, sehingga tidak akan mencapai gateway Windows.
 
 Andronix memakai PRoot sehingga Docker tidak digunakan. Dev Pack Andronix menyediakan Go, Node.js, dan PostgreSQL beserta helper database; Caddy dan ngrok berjalan sebagai proses biasa. Lihat [panduan lengkap menjalankan stack Andronix tanpa Docker](ANDRONIX.md). PostgreSQL Dev Pack menggunakan helper karena layanan systemd standar tidak tersedia di Andronix. [Dokumentasi Dev Pack](https://docs.andronix.app/use/dev-packs#postgresql)
 
-## 1. Jalankan VendGuard lokal
+## Satu tunnel untuk stack native di Windows, macOS, dan Linux
+
+Jalankan backend dan dashboard native mengikuti [konfigurasi tanpa Docker](CONFIGURATION.md#6-jalankan-tanpa-docker). Andronix memakai [panduan khususnya](ANDRONIX.md), yang juga menjalankan Caddy dan ngrok native.
+
+Pasang Caddy dan ngrok pada host yang sama dengan backend/admin. Gunakan paket resmi OS atau binary statis Caddy; pada macOS dapat memakai `brew install caddy`. [Metode instalasi Caddy](https://caddyserver.com/docs/install) dan [unduhan ngrok](https://ngrok.com/download).
+
+Simpan konfigurasi berikut sebagai `Caddyfile.ngrok` di folder proyek pada semua OS:
+
+```caddyfile
+{
+    admin off
+}
+
+127.0.0.1:8787 {
+    @device path /api/v1/device/* /health/*
+    handle @device {
+        reverse_proxy 127.0.0.1:8080
+    }
+
+    handle {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up X-Forwarded-Proto https
+        }
+    }
+}
+```
+
+Jalankan Caddy di terminal tersendiri. Perintah ini sama untuk PowerShell, macOS, dan Linux jika Caddy ada di `PATH`:
+
+```sh
+caddy validate --config Caddyfile.ngrok
+caddy run --config Caddyfile.ngrok
+```
+
+Di terminal lain, masukkan Authtoken sekali saja, lalu buka satu endpoint ngrok ke Caddy:
+
+```sh
+ngrok config add-authtoken 'AUTHTOKEN_DI_TERMINAL'
+ngrok http 127.0.0.1:8787 --inspect=false
+```
+
+Gunakan URL HTTPS yang tampil untuk dashboard dan Base URL Android. Jangan buka port `3000`, `5432`, atau `8080` ke internet. Jika memakai Dev Domain tetap, tambahkan `--url https://DOMAIN-ANDA.ngrok-free.app` pada perintah ngrok. Perintah ngrok dan flag `--url` mengikuti [CLI resmi](https://ngrok.com/docs/gateway/agent/cli).
+
+## 1. Jalankan VendGuard lokal di Windows (Docker Compose)
 
 Buka Docker Desktop dan PowerShell. Gunakan proyek dan `.env` yang sudah ada. Jika pemasangan masih baru, selesaikan [setup lokal](CONFIGURATION.md) dulu. Pakai kata sandi akun VendGuard yang kuat dan unik sebelum mengaktifkan URL internet.
 

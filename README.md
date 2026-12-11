@@ -2,6 +2,17 @@
 
 VendGuard 2.0 mengelola aplikasi kiosk dan vending pada Android 7.0 atau lebih baru. Sistem menggunakan backend Go, admin Next.js, PostgreSQL, dan SDK Kotlin Android dengan demo XML dan Compose. Docker Compose tersedia untuk setup lokal/cloud; untuk menjalankan seluruh stack langsung di Andronix tanpa Docker, ikuti [panduan Andronix](docs/ANDRONIX.md). Lihat [panduan konfigurasi lengkap](docs/CONFIGURATION.md) untuk setup Windows, LAN, cloud HTTPS, atau pindah dari backend lama.
 
+## Jalur cepat menurut platform
+
+| Platform | Jalur menjalankan server | Panduan |
+|---|---|---|
+| Windows | Docker Compose atau proses native PowerShell | [Konfigurasi](docs/CONFIGURATION.md) dan [ngrok](docs/NGROK.md) |
+| macOS | Docker Compose atau proses native di Terminal | [Konfigurasi](docs/CONFIGURATION.md) dan [ngrok](docs/NGROK.md) |
+| Linux | Docker Compose atau proses native di shell | [Konfigurasi](docs/CONFIGURATION.md) dan [deployment](docs/DEPLOYMENT.md) |
+| Andronix/Android ARM64 | Native tanpa Docker: PostgreSQL Dev Pack, Go, Next.js, Caddy, dan ngrok | [Panduan Andronix](docs/ANDRONIX.md) |
+
+Petunjuk build APK berlaku di Windows, macOS, atau Linux yang memiliki JDK 17 dan Android SDK. Andronix digunakan untuk server native; build Android besar dilakukan di komputer pengembangan.
+
 Konfigurasi standar mengelola tindakan yang didaftarkan aplikasi host. Untuk mengendalikan satu unit kiosk melalui bingkai dashboard, gunakan [kontrol scrcpy opsional](docs/SCRCPY_DASHBOARD.md) setelah perangkat mengotorisasi kunci ADB di jaringan privat.
 
 ## Yang tersedia
@@ -216,7 +227,7 @@ flowchart LR
 
 ## Menjalankan komponen tanpa Docker
 
-Untuk menjalankan PostgreSQL Dev Pack, backend, dashboard, Caddy, dan ngrok langsung di Andronix, ikuti [panduan Andronix tanpa Docker](docs/ANDRONIX.md). Bagian berikut menjelaskan proses native pada Windows/macOS.
+Untuk menjalankan PostgreSQL Dev Pack, backend, dashboard, Caddy, dan ngrok langsung di Andronix, ikuti [panduan Andronix tanpa Docker](docs/ANDRONIX.md). Bagian berikut menjelaskan proses native pada Windows, macOS, dan Linux.
 
 ### Backend
 

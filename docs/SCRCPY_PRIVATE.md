@@ -1,5 +1,7 @@
 # Sesi dukungan scrcpy di jaringan privat
 
+Skrip otomatis pada halaman ini ditulis untuk Windows PowerShell. Di macOS/Linux, pasang scrcpy dan Android Platform-Tools dari paket OS lalu jalankan `adb`/`scrcpy` secara manual pada PC operator. Andronix tidak menjadi host ADB dalam panduan ini; untuk server VendGuard Andronix tanpa scrcpy, lihat [panduan Andronix](ANDRONIX.md).
+
 VendGuard menyediakan skrip Windows untuk membuka scrcpy resmi pada satu perangkat yang sudah diotorisasi. Jendela scrcpy berjalan di PC operator dan mendukung tampilan, mouse, dan keyboard jika firmware mengizinkannya. Sesinya di luar dashboard web. Alat ini berjalan tanpa akun atau server SaaS.
 
 Untuk pembagian tugas Docker, SDK dan browser, lihat [rancangan kontrol kiosk dari browser](REMOTE_BROWSER.md).

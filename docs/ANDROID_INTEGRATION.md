@@ -1,5 +1,9 @@
 # Integrasi Android VendGuard 2.0
 
+## Platform kerja
+
+SDK dan demo berjalan pada perangkat Android. APK dapat dibangun dari Windows, macOS, atau Linux dengan JDK 17 dan Android SDK 36. Andronix dapat menjalankan backend VendGuard secara native, tetapi bukan jalur yang disarankan untuk build APK; lihat [panduan Andronix](ANDRONIX.md) untuk server dan [konfigurasi](CONFIGURATION.md) untuk host lain.
+
 ## Dukungan versi
 
 - Minimum API 24 atau Android 7.0.

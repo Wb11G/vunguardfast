@@ -2,6 +2,17 @@
 
 Panduan Docker di bawah menjalankan PostgreSQL, backend Go, dan dashboard Next.js melalui Compose. Untuk menjalankan seluruh stack langsung di Andronix tanpa Docker, gunakan [panduan Andronix](ANDRONIX.md). Untuk jalur Compose, Go dan Node.js tidak perlu dipasang di Windows. Android Studio, JDK 17 dan Android SDK 36 diperlukan bila ingin membuat APK demo sendiri.
 
+## Jalur menurut platform
+
+| Platform | Jalur yang disarankan untuk menjalankan VendGuard | Detail |
+|---|---|---|
+| Windows | Docker Compose; native juga tersedia | Bagian lokal Compose di bawah atau proses PowerShell pada [bagian tanpa Docker](#6-jalankan-tanpa-docker). |
+| macOS | Docker Compose atau proses native di Terminal | Perintah Compose sama; native memakai Go, PostgreSQL, Node.js, dan pnpm yang terpasang di macOS. |
+| Linux | Docker Compose atau proses native di shell | Perintah Compose sama; native memakai Go, PostgreSQL, Node.js, dan pnpm dari distro. |
+| Andronix | Native tanpa Docker | Ikuti [panduan Andronix](ANDRONIX.md); PostgreSQL harus dijalankan melalui helper Dev Pack. |
+
+Untuk satu URL publik, jalankan Caddy sebagai gateway dan arahkan satu endpoint ngrok ke gateway tersebut. Andronix memakai prosedur lengkap di [panduan Andronix](ANDRONIX.md); Compose Windows dijelaskan pada [panduan ngrok](NGROK.md).
+
 ## 1. Siapkan pengaturan
 
 Buka PowerShell. Untuk folder proyek Windows ini:
@@ -189,7 +200,7 @@ Ganti `kiosk.example.com` dengan domain sendiri. Caddy menerima lalu lintas publ
 
 ## 6. Jalankan tanpa Docker
 
-Untuk Andronix ARM64 dengan PostgreSQL Dev Pack, Caddy, dan satu tunnel ngrok, ikuti [panduan lengkap Andronix tanpa Docker](ANDRONIX.md). Bagian di bawah ini memberi contoh proses native pada Windows.
+Untuk Andronix ARM64 dengan PostgreSQL Dev Pack, Caddy, dan satu tunnel ngrok, ikuti [panduan lengkap Andronix tanpa Docker](ANDRONIX.md). Untuk Windows gunakan PowerShell; untuk macOS/Linux gunakan shell. Siapkan PostgreSQL lokal dan database bernama `vendguard` dengan role yang memiliki hak membuat tabel.
 
 Siapkan PostgreSQL 17 dan buat database serta akun dengan hak membuat tabel pada skema yang dipakai. Untuk pengembangan Windows, set environment proses di PowerShell. Nilai contoh di bawah harus diganti sebelum menjalankan.
 
@@ -221,6 +232,38 @@ pnpm install --frozen-lockfile
 pnpm build
 pnpm start
 ```
+
+### macOS dan Linux
+
+Pasang Go 1.26+, PostgreSQL 17+, Node.js 22, dan pnpm 10.15. Buat role dan database PostgreSQL lokal sebelum menjalankan backend. Buka terminal backend:
+
+```bash
+cd backend
+export PGHOST=127.0.0.1
+export PGPORT=5432
+export PGDATABASE=vendguard
+export PGUSER=vendguard
+export PGPASSWORD='GANTI_DENGAN_PASSWORD_DATABASE'
+export PGSSLMODE=disable
+export LISTEN_HOST=127.0.0.1
+export PORT=8080
+export JWT_SECRET="$(openssl rand -hex 32)"
+export BOOTSTRAP_ADMIN_USERNAME=admin
+export BOOTSTRAP_ADMIN_PASSWORD='GANTI_DENGAN_PASSWORD_ADMIN_MINIMAL_12_KARAKTER'
+go run .
+```
+
+Buka terminal kedua untuk dashboard:
+
+```bash
+cd admin
+export BACKEND_INTERNAL_URL=http://127.0.0.1:8080
+pnpm install --frozen-lockfile
+pnpm build
+pnpm start
+```
+
+Perintah ini dijalankan dari folder utama proyek. Ganti nilai password secara lokal dan jangan masukkan secret ke chat atau repository. Untuk mengekspos kedua layanan pada satu URL, gunakan gateway Caddy dan ngrok pada [panduan ngrok](NGROK.md). Di Andronix, ikuti langkah khususnya karena PostgreSQL memakai helper Dev Pack.
 
 ## 7. Periksa masalah yang umum
 

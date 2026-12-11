@@ -1,5 +1,7 @@
 # Deployment dan Hardening VendGuard 2.0
 
+Panduan cloud utama di halaman ini memakai Docker Compose pada Linux. Untuk stack native tanpa Docker di Andronix, gunakan [panduan Andronix](ANDRONIX.md). Di Windows dan macOS gunakan Docker Compose lokal untuk uji coba, atau proses native dari [panduan konfigurasi](CONFIGURATION.md); untuk uji akses publik satu endpoint, lihat [panduan ngrok](NGROK.md).
+
 ## Topologi cloud
 
 Caddy adalah satu-satunya service yang dipublikasikan di konfigurasi cloud. Rute perangkat dan health diteruskan ke backend Go. Halaman admin menuju Next.js. PostgreSQL, Go, dan Next.js terhubung lewat jaringan Docker.
