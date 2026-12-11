@@ -10,11 +10,11 @@ Satu URL HTTPS melayani dashboard dan Android. Caddy meneruskan `/api/v1/device/
 |---|---|---|---|
 | Windows | Docker Desktop | Windows | Jalur yang dijelaskan lengkap pada panduan ini. |
 | macOS/Linux | Docker | Host yang sama | Gunakan padanan shell dan pasang ngrok sesuai OS. |
-| Andronix di Android | Bukan Docker di Andronix | Windows/host yang menjalankan Docker | Andronix memakai PRoot; Docker tidak didukung di sana. Ngrok di Andronix hanya berguna untuk meneruskan layanan yang memang berjalan dan dapat dijangkau dari lingkungan Andronix. |
+| Andronix di Android | Go, Next.js, dan PostgreSQL Dev Pack native | Andronix | Ikuti [panduan Andronix tanpa Docker](ANDRONIX.md); Caddy menyatukan frontend dan API pada satu port untuk satu tunnel. |
 
 Untuk VendGuard yang berjalan di Docker Desktop Windows, jalankan ngrok di Windows juga. Perintah `ngrok http http://127.0.0.1:8787` harus dijalankan pada host yang sama dengan gateway. `127.0.0.1` di Andronix menunjuk ke lingkungan Android/Andronix, bukan ke Windows, sehingga tidak akan mencapai gateway Windows.
 
-Jika hanya ingin memasang agen ngrok di Andronix, gunakan distro ARM64 yang sesuai dengan perangkat, unduh binary Linux ARM64 dari [halaman resmi ngrok untuk Raspberry Pi/Linux ARM64](https://ngrok.com/download/raspberry-pi), lalu jalankan `ngrok config add-authtoken` dan `ngrok http <port-lokal>`. Perintah itu hanya mengekspos layanan pada port yang bisa diakses dari Andronix; itu tidak menjalankan stack VendGuard. Jangan mencoba memasang Docker di Andronix/PRoot karena lingkungan tersebut tidak menyediakan dukungan kernel yang dibutuhkan.
+Andronix memakai PRoot sehingga Docker tidak digunakan. Dev Pack Andronix menyediakan Go, Node.js, dan PostgreSQL beserta helper database; Caddy dan ngrok berjalan sebagai proses biasa. Lihat [panduan lengkap menjalankan stack Andronix tanpa Docker](ANDRONIX.md). PostgreSQL Dev Pack menggunakan helper karena layanan systemd standar tidak tersedia di Andronix. [Dokumentasi Dev Pack](https://docs.andronix.app/use/dev-packs#postgresql)
 
 ## 1. Jalankan VendGuard lokal
 

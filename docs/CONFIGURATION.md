@@ -1,6 +1,6 @@
 # Konfigurasi VendGuard 2.0
 
-Jalankan perintah Docker dari folder yang berisi `docker-compose.yml`. Docker menjalankan PostgreSQL, backend Go, dan dashboard Next.js. Untuk jalur ini, Go dan Node.js tidak perlu dipasang di Windows. Android Studio, JDK 17 dan Android SDK 36 diperlukan bila ingin membuat APK demo sendiri.
+Panduan Docker di bawah menjalankan PostgreSQL, backend Go, dan dashboard Next.js melalui Compose. Untuk menjalankan seluruh stack langsung di Andronix tanpa Docker, gunakan [panduan Andronix](ANDRONIX.md). Untuk jalur Compose, Go dan Node.js tidak perlu dipasang di Windows. Android Studio, JDK 17 dan Android SDK 36 diperlukan bila ingin membuat APK demo sendiri.
 
 ## 1. Siapkan pengaturan
 
@@ -188,6 +188,8 @@ curl -fsS https://kiosk.example.com/health/ready
 Ganti `kiosk.example.com` dengan domain sendiri. Caddy menerima lalu lintas publik, mengarahkan HTTP ke HTTPS, dan meminta sertifikat. Gunakan domain yang sama pada dashboard dan formulir Android. Jika server sebelumnya memakai override lokal, pastikan port 3000, 5432 dan 8080 sudah tidak dipublikasikan.
 
 ## 6. Jalankan tanpa Docker
+
+Untuk Andronix ARM64 dengan PostgreSQL Dev Pack, Caddy, dan satu tunnel ngrok, ikuti [panduan lengkap Andronix tanpa Docker](ANDRONIX.md). Bagian di bawah ini memberi contoh proses native pada Windows.
 
 Siapkan PostgreSQL 17 dan buat database serta akun dengan hak membuat tabel pada skema yang dipakai. Untuk pengembangan Windows, set environment proses di PowerShell. Nilai contoh di bawah harus diganti sebelum menjalankan.
 

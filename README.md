@@ -1,6 +1,6 @@
 # VendGuard 2.0
 
-VendGuard 2.0 mengelola aplikasi kiosk dan vending pada Android 7.0 atau lebih baru. Sistem menggunakan backend Go, admin Next.js, PostgreSQL, Docker Compose, dan SDK Kotlin Android dengan demo XML dan Compose. Mulai dari [panduan konfigurasi lengkap](docs/CONFIGURATION.md) untuk setup Windows, LAN, cloud HTTPS, atau pindah dari backend lama.
+VendGuard 2.0 mengelola aplikasi kiosk dan vending pada Android 7.0 atau lebih baru. Sistem menggunakan backend Go, admin Next.js, PostgreSQL, dan SDK Kotlin Android dengan demo XML dan Compose. Docker Compose tersedia untuk setup lokal/cloud; untuk menjalankan seluruh stack langsung di Andronix tanpa Docker, ikuti [panduan Andronix](docs/ANDRONIX.md). Lihat [panduan konfigurasi lengkap](docs/CONFIGURATION.md) untuk setup Windows, LAN, cloud HTTPS, atau pindah dari backend lama.
 
 Konfigurasi standar mengelola tindakan yang didaftarkan aplikasi host. Untuk mengendalikan satu unit kiosk melalui bingkai dashboard, gunakan [kontrol scrcpy opsional](docs/SCRCPY_DASHBOARD.md) setelah perangkat mengotorisasi kunci ADB di jaringan privat.
 
@@ -215,6 +215,8 @@ flowchart LR
 ```
 
 ## Menjalankan komponen tanpa Docker
+
+Untuk menjalankan PostgreSQL Dev Pack, backend, dashboard, Caddy, dan ngrok langsung di Andronix, ikuti [panduan Andronix tanpa Docker](docs/ANDRONIX.md). Bagian berikut menjelaskan proses native pada Windows/macOS.
 
 ### Backend
 
