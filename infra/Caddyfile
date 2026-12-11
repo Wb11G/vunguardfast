@@ -1,0 +1,30 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	@remote path /remote-display/*
+	handle @remote {
+		reverse_proxy backend:8080
+	}
+
+	@device path /api/v1/device/*
+	handle @device {
+		reverse_proxy backend:8080
+	}
+
+	@health path /health/*
+	handle @health {
+		reverse_proxy backend:8080
+	}
+
+	handle {
+		reverse_proxy admin:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+

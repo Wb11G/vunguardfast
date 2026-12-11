@@ -1,0 +1,76 @@
+export type Role = "ADMIN" | "OPERATOR" | "VIEWER";
+export type ActionType =
+  | "OPEN_MAINTENANCE" | "REFRESH_STATUS" | "DEVICE_OWNER_REBOOT"
+  | "KIOSK_HOME" | "KIOSK_BACK" | "KIOSK_DIAGNOSTICS";
+
+export interface User {
+  id: string;
+  username: string;
+  role: Role;
+}
+
+export interface Store {
+  id: string;
+  code: string;
+  name: string;
+  address?: string;
+  timezone: string;
+}
+
+export interface Location {
+  id: string;
+  storeId: string;
+  storeName: string;
+  code: string;
+  name: string;
+  description?: string;
+}
+
+export interface Telemetry {
+  recordedAt: string;
+  memoryFreeBytes: number;
+  memoryTotalBytes: number;
+  storageFreeBytes: number;
+  storageTotalBytes: number;
+  batteryLevelPercent?: number;
+  batteryTemperatureC?: number;
+  charging?: boolean;
+}
+
+export interface DeviceAction {
+  id: string;
+  type: ActionType;
+  status: "PENDING" | "DELIVERED" | "SUCCEEDED" | "FAILED" | "EXPIRED";
+  requestedAt: string;
+  expiresAt: string;
+  resultMessage?: string;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  installationId: string;
+  locationId: string;
+  locationName: string;
+  storeId: string;
+  storeName: string;
+  sdkVersion?: string;
+  androidVersion?: string;
+  model?: string;
+  allowedActions: ActionType[];
+  lastSeen?: string;
+  online: boolean;
+  telemetry?: Telemetry;
+  lastAction?: DeviceAction;
+}
+
+export interface AuditEntry {
+  id: number;
+  actorUsername?: string;
+  action: string;
+  targetType: string;
+  targetId?: string;
+  details: string;
+  createdAt: string;
+}
+

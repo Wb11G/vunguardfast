@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#F5F7FB"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="24dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="VendGuard XML"
+            android:textColor="#143B36"
+            android:textSize="30sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Enrollment perangkat dan aksi host yang terlihat"
+            android:textColor="#536965"
+            android:textSize="16sp" />
+
+        <EditText
+            android:id="@+id/serverUrl"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
+            android:hint="Base URL VendGuard"
+            android:inputType="textUri"
+            android:singleLine="true" />
+
+        <Button
+            android:id="@+id/saveBaseUrlButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Simpan Base URL"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/baseUrlMessage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="#143B36"
+            android:visibility="gone" />
+
+        <LinearLayout
+            android:id="@+id/enrollmentForm"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+        <EditText
+            android:id="@+id/enrollmentCode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Kode enrollment"
+            android:inputType="textNoSuggestions" />
+
+        <EditText
+            android:id="@+id/machineName"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:hint="Nama mesin"
+            android:inputType="textCapWords"
+            android:maxLength="64" />
+
+        <Button
+            android:id="@+id/enrollButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:text="Daftarkan perangkat" />
+
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:background="#E6F2EF"
+            android:padding="16dp"
+            android:text="Belum terhubung"
+            android:textColor="#143B36"
+            android:textSize="16sp" />
+
+        <TextView
+            android:id="@+id/batteryStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Status optimasi baterai belum diperiksa"
+            android:textColor="#143B36"
+            android:textSize="14sp" />
+
+        <Button
+            android:id="@+id/batterySettingsButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Izinkan berjalan di latar belakang" />
+
+        <Button
+            android:id="@+id/kioskNavigationButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:enabled="false"
+            android:text="Aktifkan navigasi dari web" />
+
+        <TextView
+            android:id="@+id/kioskDiagnostics"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:padding="16dp"
+            android:background="#E6F2EF"
+            android:textColor="#143B36"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/maintenanceButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="Buka layar pemeliharaan lokal" />
+
+        <Button
+            android:id="@+id/telemetryButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Lihat telemetri lokal" />
+
+        <Button
+            android:id="@+id/shareButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Berbagi layar ke dashboard" />
+
+        <Button
+            android:id="@+id/inputSettingsButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Aktifkan kendali sentuh sekali" />
+
+    </LinearLayout>
+</ScrollView>
+

@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.VendGuardDemo" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#146B5E</item>
+        <item name="colorPrimaryDark">#0B433B</item>
+        <item name="colorAccent">#E28A38</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:navigationBarColor">#F5F7FB</item>
+        <item name="android:statusBarColor">#F5F7FB</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
+

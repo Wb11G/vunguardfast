@@ -1,0 +1,13 @@
+.env
+.env.scrcpy-pilot
+.gradle/
+**/build/
+**/.kotlin/
+**/local.properties
+**/node_modules/
+**/.next/
+*.iml
+.idea/
+*.log
+coverage/
+

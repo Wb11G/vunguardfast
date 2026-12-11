@@ -1,0 +1,29 @@
+name: vendguard-scrcpy-pilot
+
+services:
+  scrcpy-pilot:
+    platform: linux/amd64
+    build: ./infra/scrcpy-pilot
+    init: true
+    environment:
+      SCRCPY_TARGET: ${SCRCPY_TARGET:?isi endpoint ADB privat}
+      SCRCPY_DEVICE_SERIAL: ${SCRCPY_DEVICE_SERIAL:?isi serial firmware Android}
+    volumes:
+      - type: bind
+        source: ${SCRCPY_ADB_KEY_FILE:?isi path kunci ADB yang disetujui pada unit uji}
+        target: /run/vendguard/adbkey
+        read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp]
+
+  scrcpy-browser:
+    image: caddy:2.10-alpine
+    depends_on: [scrcpy-pilot]
+    environment:
+      SCRCPY_BROWSER_PASSWORD_HASH: ${SCRCPY_BROWSER_PASSWORD_HASH:?isi hash bcrypt Caddy}
+      SCRCPY_BROWSER_PORT: ${SCRCPY_BROWSER_PORT:-3080}
+    ports:
+      - "127.0.0.1:${SCRCPY_BROWSER_PORT:-3080}:8080"
+    volumes:
+      - ./infra/scrcpy-pilot/Caddyfile:/etc/caddy/Caddyfile:ro
