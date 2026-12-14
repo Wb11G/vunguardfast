@@ -82,17 +82,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        if (BuildConfig.VG_UI_PILOT) enableEdgeToEdge()
+        enableEdgeToEdge()
         setContent {
-            if (BuildConfig.VG_UI_PILOT) {
+            MaterialTheme {
                 VendGuardDesignPilot(
-                    app = app,
-                    batteryExempt = batteryExempt,
-                    refreshBatteryExempt = { batteryExempt = BackgroundReliability.isBatteryExempt(this) },
-                    openScreenShare = { ScreenShareConsent.open(this) },
-                )
-            } else MaterialTheme {
-                VendGuardScreen(
                     app = app,
                     batteryExempt = batteryExempt,
                     refreshBatteryExempt = { batteryExempt = BackgroundReliability.isBatteryExempt(this) },

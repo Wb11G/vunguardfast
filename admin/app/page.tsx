@@ -79,7 +79,7 @@ export default function FleetPage() {
   return (
     <AdminShell user={user}>
       <header className="pageHeader">
-        <div><span className="eyebrow">Armada kiosk</span><h1>Status perangkat</h1><p>Heartbeat diperbarui otomatis setiap 15 detik.</p></div>
+        <div><span className="eyebrow">ARMADA KIOSK</span><h1>Status perangkat</h1><p>Heartbeat diperbarui otomatis setiap 15 detik.</p></div>
         <button className="secondaryButton" onClick={load}>Segarkan</button>
       </header>
       {error && <p className="errorBanner">{error}</p>}

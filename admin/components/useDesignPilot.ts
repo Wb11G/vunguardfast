@@ -6,13 +6,12 @@ import { defaults, pilotEnabled, readSettings } from "@/lib/design-pilot";
 
 export function useDesignPilot() {
   const pathname = usePathname();
-  const [pilot, setPilot] = useState({ active: false, settings: defaults });
+  const [pilot, setPilot] = useState({ active: true, settings: defaults });
   useEffect(() => {
-    if (!pilotEnabled) return;
     const update = () => setPilot({
-      active: /^\/(?:inventory|devices\/[^/]+)?$/.test(pathname) &&
-        new URLSearchParams(window.location.search).get("ui") === "pilot",
-      settings: readSettings(),
+      active: true,
+      settings: pilotEnabled && new URLSearchParams(window.location.search).get("preview") === "design"
+        ? readSettings() : defaults,
     });
     update();
     window.addEventListener("popstate", update);

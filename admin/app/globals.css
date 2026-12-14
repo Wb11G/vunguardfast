@@ -154,8 +154,8 @@ th { color: var(--muted); background: #f8faf9; font-size: 12px; text-transform: 
 td code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 
 .loginPage { min-height: 100vh; display: grid; place-items: center; padding: 32px; background: radial-gradient(circle at 15% 10%, #2d7569 0, var(--teal-dark) 36%, #092f2a 100%); }
-.loginPanel { width: min(980px, 100%); display: grid; grid-template-columns: 1.1fr .9fr; background: var(--paper); border-radius: 24px; overflow: hidden; box-shadow: 0 28px 90px rgba(0, 0, 0, .28); }
-.loginIntro { background: var(--sand); padding: clamp(38px, 7vw, 72px); display: flex; flex-direction: column; justify-content: center; }
+.loginPanel { width: min(980px, 100%); display: grid; grid-template-columns: 1.1fr .9fr; background: var(--paper); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; box-shadow: 0 10px 32px rgba(0, 0, 0, .18); }
+.loginIntro { background: var(--canvas); padding: clamp(38px, 7vw, 72px); display: flex; flex-direction: column; justify-content: center; }
 .loginIntro h1 { font-size: clamp(38px, 5vw, 60px); line-height: .98; letter-spacing: -.055em; margin: 14px 0 24px; }
 .loginIntro p { color: var(--muted); line-height: 1.6; font-size: 17px; }
 .loginForm { padding: clamp(38px, 6vw, 64px); display: grid; align-content: center; gap: 16px; }
@@ -163,6 +163,19 @@ td code { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
 .loginForm h2 { margin: 0 0 4px; font-size: 27px; }
 .loginForm label { display: grid; gap: 7px; color: var(--muted); font-size: 14px; }
 .loginForm .primaryButton { margin-top: 8px; padding: 13px; }
+/* Shared light operational surfaces outside authenticated pages. */
+.loginPage { background: radial-gradient(circle at 10% 0%, #e2eee9 0, #f1f5f3 58%, #e9f0ed 100%); }
+.loginPage .loginPanel { border-radius: 12px; }
+.loginPage .loginIntro { background: #e8f0ed; }
+.loginPage .loginIntro h1 { color: #142a27; line-height: 1.08; }
+.loginPage .loginIntro p { color: #405852; }
+.loginPage .loginForm { color: #142a27; }
+.loginPage .loginForm label { color: #405852; }
+.loginPage .loginForm input { min-height: 44px; background: #fff; border-color: #82978f; color: #142a27; }
+.loginPage .loginForm input:focus-visible { outline: 3px solid #0b6157; outline-offset: 2px; }
+.loginPage .loginForm .brandMark { background: #0b6157; color: #fff; }
+.loginPage .loginForm .primaryButton { background: #0b6157; color: #fff; }
+.loginPage .loginForm .errorText { color: #8f2d2d; }
 
 @media (max-width: 900px) {
   .appFrame { grid-template-columns: 1fr; }
