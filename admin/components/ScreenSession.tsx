@@ -38,9 +38,10 @@ const actionStatus: Record<DeviceAction["status"], string> = {
   EXPIRED: "Kedaluwarsa",
 };
 
-export function ScreenSession({ device, canOperate, actionQueued }: {
+export function ScreenSession({ device, canOperate, actionQueued, pilot = false }: {
   device: Device;
   canOperate: boolean;
+  pilot?: boolean;
   actionQueued: (action: DeviceAction) => void;
 }) {
   const [sessionId, setSessionId] = useState("");
@@ -66,6 +67,9 @@ export function ScreenSession({ device, canOperate, actionQueued }: {
   const actionPending = lastAction?.status === "PENDING" || lastAction?.status === "DELIVERED";
   const canSendAction = canOperate && device.online && !actionBusy && !actionPending;
   const hasNavigation = navigation.some(({ type }) => device.allowedActions.includes(type));
+  const live = Boolean(scrcpy.url) || (screenActive && frameReady);
+  const liveLabel = live ? "Layar langsung" : screenActive || scrcpy.session ? "Menunggu gambar" :
+    sessionId ? "Menunggu persetujuan" : "Layar belum dibagikan";
 
   useEffect(() => {
     if (!sessionId) return;
@@ -245,10 +249,13 @@ export function ScreenSession({ device, canOperate, actionQueued }: {
   return (
     <article className={"panel fullWidth remoteConsole" + (expanded ? " expanded" : "")}>
       <h2>Remote kiosk</h2>
+      {pilot && <a className="vg-remote-jump" href="#vg-remote-tools">Ke kontrol sesi</a>}
       <div className="remoteLayout">
         <div className="phoneStage">
           <div className="remotePlayerHeader">
-            <span className="remotePlayerTitle"><span className="remoteLiveDot" aria-hidden="true" />Layar nyata (Live)</span>
+            {pilot ? <span className="remotePlayerTitle" role="status">
+              {live && <span className="remoteLiveDot" aria-hidden="true" />}{liveLabel}
+            </span> : <span className="remotePlayerTitle"><span className="remoteLiveDot" aria-hidden="true" />Layar nyata (Live)</span>}
             <button type="button" className="remoteExpandButton" onClick={() => setExpanded((value) => !value)}
               aria-pressed={expanded}>{expanded ? "Kecilkan" : "Perbesar"}</button>
           </div>
@@ -308,7 +315,7 @@ export function ScreenSession({ device, canOperate, actionQueued }: {
             </button>
           </nav>
         </div>
-        <div className="remoteTools">
+        <div className="remoteTools" id={pilot ? "vg-remote-tools" : undefined} tabIndex={pilot ? -1 : undefined}>
           {scrcpy.configured && canOperate && (
             <section aria-labelledby="remote-scrcpy">
               <h3 id="remote-scrcpy">Kontrol langsung</h3>

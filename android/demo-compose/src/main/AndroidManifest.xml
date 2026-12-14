@@ -2,7 +2,7 @@
     <application
         android:name=".DemoApplication"
         android:allowBackup="false"
-        android:label="VendGuard Compose Demo"
+        android:label="${vendguardDemoLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.VendGuardCompose"
         android:usesCleartextTraffic="false">

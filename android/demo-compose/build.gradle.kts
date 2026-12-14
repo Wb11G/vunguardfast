@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val pilot = providers.gradleProperty("vendguardDesignPilot").orNull == "true"
+val pilotUrl = if (pilot) providers.gradleProperty("vendguardPilotBaseUrl").orNull.orEmpty() else ""
+require(pilotUrl.none { it.isISOControl() }) { "vendguardPilotBaseUrl must be a single URL" }
+val pilotUrlLiteral = "\"" + pilotUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "com.vendguard.demo.compose"
     compileSdk = 36
@@ -13,13 +18,25 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "2.0.0"
+        manifestPlaceholders["vendguardDemoLabel"] = "VendGuard Compose Demo"
+        buildConfigField("boolean", "VG_UI_PILOT", "false")
+        buildConfigField("String", "VG_PILOT_BASE_URL", "\"\"")
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     buildTypes {
+        debug {
+            if (pilot) {
+                applicationIdSuffix = ".uipilot"
+                manifestPlaceholders["vendguardDemoLabel"] = "VendGuard Pilot"
+                buildConfigField("boolean", "VG_UI_PILOT", "true")
+                buildConfigField("String", "VG_PILOT_BASE_URL", pilotUrlLiteral)
+            }
+        }
         release {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")

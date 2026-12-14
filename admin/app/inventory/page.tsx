@@ -62,10 +62,10 @@ export default function InventoryPage() {
           <h2>Toko</h2>
           <div className="recordList">{stores.map((store) => <div key={store.id}><strong>{store.name}</strong><span>{store.code} · {store.timezone}</span><small>{store.address || "Alamat belum diisi"}</small></div>)}</div>
           {canEdit && <form className="stackForm" onSubmit={(event) => createStore(event).catch((error) => setMessage(error.message))}>
-            <input name="code" placeholder="Kode, contoh TOKO_01" required />
-            <input name="name" placeholder="Nama toko" required />
-            <input name="address" placeholder="Alamat" />
-            <input name="timezone" defaultValue="Asia/Bangkok" required />
+            <input name="code" aria-label="Kode toko" placeholder="Kode, contoh TOKO_01" required />
+            <input name="name" aria-label="Nama toko" placeholder="Nama toko" required />
+            <input name="address" aria-label="Alamat" placeholder="Alamat" />
+            <input name="timezone" aria-label="Zona waktu" defaultValue="Asia/Bangkok" required />
             <button className="primaryButton">Tambah toko</button>
           </form>}
         </article>
@@ -73,10 +73,10 @@ export default function InventoryPage() {
           <h2>Lokasi perangkat</h2>
           <div className="recordList">{locations.map((location) => <div key={location.id}><strong>{location.name}</strong><span>{location.storeName} · {location.code}</span><small>{location.description || "Tanpa catatan"}</small></div>)}</div>
           {canEdit && <form className="stackForm" onSubmit={(event) => createLocation(event).catch((error) => setMessage(error.message))}>
-            <select name="storeId" required defaultValue=""><option value="" disabled>Pilih toko</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select>
-            <input name="code" placeholder="Kode, contoh LOBBY" required />
-            <input name="name" placeholder="Nama lokasi" required />
-            <input name="description" placeholder="Catatan lokasi" />
+            <select name="storeId" aria-label="Toko" required defaultValue=""><option value="" disabled>Pilih toko</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select>
+            <input name="code" aria-label="Kode lokasi" placeholder="Kode, contoh LOBBY" required />
+            <input name="name" aria-label="Nama lokasi" placeholder="Nama lokasi" required />
+            <input name="description" aria-label="Catatan lokasi" placeholder="Catatan lokasi" />
             <button className="primaryButton">Tambah lokasi</button>
           </form>}
         </article>
@@ -84,7 +84,7 @@ export default function InventoryPage() {
           <h2>Kode enrollment</h2>
           <p>Kode dapat dibatasi satu pemakaian dan kedaluwarsa otomatis.</p>
           <form className="stackForm" onSubmit={(event) => createCode(event).catch((error) => setMessage(error.message))}>
-            <select name="locationId" required defaultValue=""><option value="" disabled>Pilih lokasi</option>{locations.map((location) => <option key={location.id} value={location.id}>{location.storeName} · {location.name}</option>)}</select>
+            <select name="locationId" aria-label="Lokasi perangkat" required defaultValue=""><option value="" disabled>Pilih lokasi</option>{locations.map((location) => <option key={location.id} value={location.id}>{location.storeName} · {location.name}</option>)}</select>
             <label>Kedaluwarsa<input name="expiresAt" type="datetime-local" required /></label>
             <label>Maksimal pemakaian<input name="maxUses" type="number" min="1" max="1000" defaultValue="1" required /></label>
             <button className="primaryButton">Buat kode</button>

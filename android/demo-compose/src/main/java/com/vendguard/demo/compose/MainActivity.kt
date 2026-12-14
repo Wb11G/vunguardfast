@@ -2,6 +2,7 @@ package com.vendguard.demo.compose
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -81,8 +82,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        if (BuildConfig.VG_UI_PILOT) enableEdgeToEdge()
         setContent {
-            MaterialTheme {
+            if (BuildConfig.VG_UI_PILOT) {
+                VendGuardDesignPilot(
+                    app = app,
+                    batteryExempt = batteryExempt,
+                    refreshBatteryExempt = { batteryExempt = BackgroundReliability.isBatteryExempt(this) },
+                    openScreenShare = { ScreenShareConsent.open(this) },
+                )
+            } else MaterialTheme {
                 VendGuardScreen(
                     app = app,
                     batteryExempt = batteryExempt,
@@ -257,6 +266,6 @@ private fun VendGuardScreen(
     }
 }
 
-private fun serverConfig(url: String): VendGuardConfig =
+internal fun serverConfig(url: String): VendGuardConfig =
     VendGuardConfig(url, allowInsecureLan = url.trim().startsWith("http://"))
 

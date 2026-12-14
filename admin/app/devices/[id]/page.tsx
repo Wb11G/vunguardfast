@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { pilotHref } from "@/lib/design-pilot";
+import { useDesignPilot } from "@/components/useDesignPilot";
 import { AdminShell } from "@/components/AdminShell";
 import { MetricBar } from "@/components/MetricBar";
 import { ScreenSession } from "@/components/ScreenSession";
@@ -13,6 +15,7 @@ import type { Device, DeviceAction } from "@/lib/types";
 export default function DevicePage() {
   const { id } = useParams<{ id: string }>();
   const { user, loading } = useSession();
+  const { active } = useDesignPilot();
   const [device, setDevice] = useState<Device | null>(null);
   const [message, setMessage] = useState("");
   const requestSequence = useRef(0);
@@ -58,14 +61,14 @@ export default function DevicePage() {
   const canOperate = user.role !== "VIEWER";
   return (
     <AdminShell user={user}>
-      <Link className="backLink" href="/">← Kembali ke armada</Link>
+      <Link className="backLink" href={active ? pilotHref("/") : "/"}>← Kembali ke armada</Link>
       <header className="pageHeader deviceHeader">
         <div><span className={device.online ? "status online" : "status offline"}>{device.online ? "Online" : "Offline"}</span><h1>{device.name}</h1><p>{device.storeName} · {device.locationName}</p></div>
         <button className="secondaryButton" onClick={load}>Segarkan</button>
       </header>
       {message && <p className="infoBanner">{message}</p>}
       <section className="detailGrid">
-        <ScreenSession key={id} device={device} canOperate={canOperate} actionQueued={actionQueued} />
+        <ScreenSession key={id} device={device} canOperate={canOperate} actionQueued={actionQueued} pilot={active} />
         <article className="panel fullWidth">
           <h2>Kondisi perangkat</h2>
           <MetricBar label="RAM bebas" value={metric?.memoryFreeBytes} total={metric?.memoryTotalBytes} />
