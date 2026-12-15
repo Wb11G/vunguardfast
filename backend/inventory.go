@@ -213,6 +213,42 @@ func (s *server) createEnrollment(w http.ResponseWriter, r *http.Request, actor 
 	return err
 }
 
+func (s *server) createRecoveryCode(w http.ResponseWriter, r *http.Request, actor user) error {
+	if err := readJSON(w, r, &struct{}{}); err != nil {
+		return err
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		return invalid("ID perangkat tidak valid")
+	}
+	code, codeID := "VG-"+randomSecret(24), uuid.NewString()
+	ctx := r.Context()
+	var location string
+	err = transaction(ctx, s.db, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT location_id::text FROM devices WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, id).Scan(&location); errors.Is(err, pgx.ErrNoRows) {
+			return missing("Perangkat tidak ditemukan atau sudah dinonaktifkan")
+		} else if err != nil {
+			return err
+		}
+		// Stop the old installation from authenticating while keeping the inventory row visible.
+		if _, err := tx.Exec(ctx, `UPDATE enrollment_codes SET revoked_at=now() WHERE target_device_id=$1 AND used_count=0 AND revoked_at IS NULL`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE devices SET recovery_pending=true WHERE id=$1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO enrollment_codes(id,location_id,code_hash,expires_at,max_uses,created_by,target_device_id)
+			VALUES($1,$2,$3,now()+interval '30 minutes',1,$4,$5)`, codeID, location, hashSecret(code), actor.ID, id); err != nil {
+			return err
+		}
+		return recordAudit(ctx, tx, actor.ID, "DEVICE_RECOVERY_CODE_CREATED", "device", id.String(), nil)
+	})
+	if err == nil {
+		writeJSON(w, 201, M{"id": codeID, "code": code, "locationId": location, "expiresAt": time.Now().UTC().Add(30 * time.Minute), "maxUses": 1})
+	}
+	return err
+}
+
 func (s *server) audit(w http.ResponseWriter, r *http.Request, _ user) error {
 	return s.listJSON(w, r, `SELECT jsonb_strip_nulls(jsonb_build_object('id',a.id,'actorUsername',u.username,
 		'action',a.action,'targetType',a.target_type,'targetId',a.target_id,

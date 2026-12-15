@@ -42,6 +42,22 @@ data class VendGuardTelemetry(
     val charging: Boolean? = null,
 )
 
+/** Values forwarded from the host vending app's existing controller callback. */
+@Serializable
+data class VendGuardMachineTelemetry(
+    val doorStatus: String? = null,
+    val temperatureDisplay: String? = null,
+)
+
+@Serializable
+data class VendGuardStorageDiagnostic(
+    val source: String,
+    val lifeTimeAUsedPercent: Int? = null,
+    val lifeTimeBUsedPercent: Int? = null,
+    val preEolInfo: Int? = null,
+    val detail: String = "",
+)
+
 @Serializable
 internal data class HeartbeatRequest(
     val sdkVersion: String,
@@ -49,6 +65,7 @@ internal data class HeartbeatRequest(
     val model: String,
     val allowedActions: List<VendGuardActionType>,
     val telemetry: VendGuardTelemetry,
+    val machineTelemetry: VendGuardMachineTelemetry? = null,
 )
 
 @Serializable

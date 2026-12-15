@@ -138,6 +138,12 @@
             android:text="Lihat telemetri lokal" />
 
         <Button
+            android:id="@+id/storageHealthButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Cek kesehatan eMMC (perlu akses root/OEM)" />
+
+        <Button
             android:id="@+id/shareButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

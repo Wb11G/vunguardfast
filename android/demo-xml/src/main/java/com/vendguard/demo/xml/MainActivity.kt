@@ -169,6 +169,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.telemetryButton).setOnClickListener {
             app.showDiagnostics()
         }
+        findViewById<Button>(R.id.storageHealthButton).setOnClickListener {
+            app.checkStorageHealth()
+        }
         findViewById<Button>(R.id.shareButton).setOnClickListener {
             ScreenShareConsent.open(this)
         }

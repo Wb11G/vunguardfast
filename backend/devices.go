@@ -53,6 +53,67 @@ type telemetry struct {
 	Charging            *bool
 }
 
+type machineTelemetry struct {
+	DoorStatus         string `json:"doorStatus"`
+	TemperatureDisplay string `json:"temperatureDisplay"`
+}
+
+func (m *machineTelemetry) valid() bool {
+	if m == nil {
+		return true
+	}
+	if m.DoorStatus != "" && m.DoorStatus != "OPEN" && m.DoorStatus != "CLOSED" && m.DoorStatus != "UNKNOWN" {
+		return false
+	}
+	return len(m.TemperatureDisplay) <= 64 && !strings.ContainsAny(m.TemperatureDisplay, "\r\n")
+}
+
+type storageDiagnostic struct {
+	Source               string `json:"source"`
+	LifeTimeAUsedPercent *int   `json:"lifeTimeAUsedPercent"`
+	LifeTimeBUsedPercent *int   `json:"lifeTimeBUsedPercent"`
+	PreEOLInfo           *int   `json:"preEolInfo"`
+	Detail               string `json:"detail"`
+}
+
+func (d storageDiagnostic) valid() bool {
+	validPercent := func(value *int) bool { return value == nil || (*value >= 0 && *value <= 100 && *value%10 == 0) }
+	return (d.Source == "SYSFS_ROOT" || d.Source == "SYSFS_USER" || d.Source == "UNAVAILABLE") &&
+		validPercent(d.LifeTimeAUsedPercent) && validPercent(d.LifeTimeBUsedPercent) &&
+		(d.PreEOLInfo == nil || (*d.PreEOLInfo >= 1 && *d.PreEOLInfo <= 3)) &&
+		len(d.Detail) <= 160 && (d.Source != "UNAVAILABLE" || (d.LifeTimeAUsedPercent == nil && d.LifeTimeBUsedPercent == nil && d.PreEOLInfo == nil))
+}
+
+func (s *server) storageDiagnostic(w http.ResponseWriter, r *http.Request) error {
+	var in storageDiagnostic
+	if err := readJSON(w, r, &in); err != nil {
+		return err
+	}
+	if !in.valid() {
+		return invalid("Hasil diagnostik storage tidak valid")
+	}
+	err := transaction(r.Context(), s.db, func(tx pgx.Tx) error {
+		id, err := deviceAuth(r.Context(), tx, r)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(r.Context(), `INSERT INTO device_storage_diagnostics(device_id,source,life_time_a_used_percent,
+			life_time_b_used_percent,pre_eol_info,detail) VALUES($1,$2,$3,$4,$5,NULLIF($6,''))
+			ON CONFLICT(device_id) DO UPDATE SET checked_at=now(),source=EXCLUDED.source,
+			life_time_a_used_percent=EXCLUDED.life_time_a_used_percent,life_time_b_used_percent=EXCLUDED.life_time_b_used_percent,
+			pre_eol_info=EXCLUDED.pre_eol_info,detail=EXCLUDED.detail`, id, in.Source, in.LifeTimeAUsedPercent,
+			in.LifeTimeBUsedPercent, in.PreEOLInfo, in.Detail)
+		if err != nil {
+			return err
+		}
+		return recordAudit(r.Context(), tx, "", "DEVICE_STORAGE_DIAGNOSTIC", "device", id.String(), M{"source": in.Source})
+	})
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	return err
+}
+
 func (t telemetry) valid() bool {
 	return t.MemoryTotalBytes > 0 && t.MemoryFreeBytes >= 0 && t.MemoryFreeBytes <= t.MemoryTotalBytes &&
 		t.StorageTotalBytes > 0 && t.StorageFreeBytes >= 0 && t.StorageFreeBytes <= t.StorageTotalBytes &&
@@ -85,32 +146,52 @@ func (s *server) enroll(w http.ResponseWriter, r *http.Request) error {
 	codeHash := hashSecret(code)
 	ctx := r.Context()
 	var location string
+	var targetDevice *string
 	err = transaction(ctx, s.db, func(tx pgx.Tx) error {
 		var uses, max int
-		err := tx.QueryRow(ctx, `SELECT location_id::text,used_count,max_uses FROM enrollment_codes
-			WHERE code_hash=$1 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, codeHash).Scan(&location, &uses, &max)
+		err := tx.QueryRow(ctx, `SELECT location_id::text,used_count,max_uses,target_device_id::text FROM enrollment_codes
+			WHERE code_hash=$1 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, codeHash).Scan(&location, &uses, &max, &targetDevice)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && uses >= max) {
 			return denied()
 		}
 		if err != nil {
 			return err
 		}
-		result, err := tx.Exec(ctx, `INSERT INTO devices(id,installation_id,location_id,name,device_token_hash,
+		if targetDevice != nil {
+			result, err := tx.Exec(ctx, `UPDATE devices SET installation_id=$2,name=$3,device_token_hash=$4,
+				sdk_version=$5,android_version=$6,model=$7,allowed_actions=$8,last_seen=NULL,enrolled_at=now(),
+				revoked_at=NULL,recovery_pending=false WHERE id=$1 AND recovery_pending=true`, *targetDevice, installation, name,
+				hashSecret(token), in.SDKVersion, in.AndroidVersion, in.Model, in.AllowedActions)
+			if err != nil {
+				return err
+			}
+			if result.RowsAffected() != 1 {
+				return conflict("Kode pemulihan tidak lagi berlaku")
+			}
+		} else {
+			result, err := tx.Exec(ctx, `INSERT INTO devices(id,installation_id,location_id,name,device_token_hash,
 			sdk_version,android_version,model,allowed_actions) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
 			ON CONFLICT(installation_id) DO NOTHING`, id, installation, location, name, hashSecret(token),
-			in.SDKVersion, in.AndroidVersion, in.Model, in.AllowedActions)
-		if err != nil {
-			return err
-		}
-		if result.RowsAffected() != 1 {
-			return conflict("Instalasi ini sudah terdaftar")
+				in.SDKVersion, in.AndroidVersion, in.Model, in.AllowedActions)
+			if err != nil {
+				return err
+			}
+			if result.RowsAffected() != 1 {
+				return conflict("Instalasi ini sudah terdaftar")
+			}
 		}
 		if _, err = tx.Exec(ctx, "UPDATE enrollment_codes SET used_count=used_count+1 WHERE code_hash=$1", codeHash); err != nil {
 			return err
 		}
+		if targetDevice != nil {
+			return recordAudit(ctx, tx, "", "DEVICE_REENROLLED", "device", *targetDevice, nil)
+		}
 		return recordAudit(ctx, tx, "", "DEVICE_ENROLLED", "device", id, nil)
 	})
 	if err == nil {
+		if targetDevice != nil {
+			id = *targetDevice
+		}
 		writeJSON(w, 201, M{"deviceId": id, "deviceToken": token, "locationId": location})
 	}
 	return err
@@ -123,7 +204,7 @@ func deviceAuth(ctx context.Context, tx pgx.Tx, r *http.Request) (uuid.UUID, err
 		return uuid.Nil, denied()
 	}
 	var expected string
-	err = tx.QueryRow(ctx, "SELECT device_token_hash FROM devices WHERE id=$1 AND revoked_at IS NULL FOR UPDATE", id).Scan(&expected)
+	err = tx.QueryRow(ctx, "SELECT device_token_hash FROM devices WHERE id=$1 AND revoked_at IS NULL AND recovery_pending=false FOR UPDATE", id).Scan(&expected)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, denied()
 	}
@@ -189,12 +270,13 @@ func (s *server) pollAction(w http.ResponseWriter, r *http.Request) error {
 func (s *server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 	var in struct {
 		metadata
-		Telemetry telemetry
+		Telemetry        telemetry
+		MachineTelemetry *machineTelemetry `json:"machineTelemetry"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
-	if !in.metadata.valid() || !in.Telemetry.valid() {
+	if !in.metadata.valid() || !in.Telemetry.valid() || !in.MachineTelemetry.valid() {
 		return invalid("Heartbeat atau telemetri tidak valid")
 	}
 	enabledNavigation := make([]string, 0, len(kioskNavigationActions))
@@ -221,6 +303,15 @@ func (s *server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 			VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, id, t.MemoryFreeBytes, t.MemoryTotalBytes, t.StorageFreeBytes, t.StorageTotalBytes,
 			t.BatteryLevelPercent, t.BatteryTemperatureC, t.Charging); err != nil {
 			return err
+		}
+		if in.MachineTelemetry != nil && (in.MachineTelemetry.DoorStatus != "" || in.MachineTelemetry.TemperatureDisplay != "") {
+			if _, err = tx.Exec(ctx, `INSERT INTO device_machine_telemetry(device_id,door_status,temperature_display)
+				VALUES($1,NULLIF($2,''),NULLIF($3,'')) ON CONFLICT(device_id) DO UPDATE SET recorded_at=now(),
+				door_status=COALESCE(NULLIF(EXCLUDED.door_status,''),device_machine_telemetry.door_status),
+				temperature_display=COALESCE(NULLIF(EXCLUDED.temperature_display,''),device_machine_telemetry.temperature_display)`,
+				id, in.MachineTelemetry.DoorStatus, in.MachineTelemetry.TemperatureDisplay); err != nil {
+				return err
+			}
 		}
 		if err = expireActions(ctx, tx, id); err != nil {
 			return err
@@ -303,8 +394,8 @@ func (s *server) createAction(w http.ResponseWriter, r *http.Request, actor user
 	err = transaction(ctx, s.db, func(tx pgx.Tx) error {
 		var allowed []string
 		var online bool
-		err := tx.QueryRow(ctx, `SELECT allowed_actions,COALESCE(last_seen>=now()-make_interval(secs=>$2::int),false)
-			FROM devices WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, id, s.cfg.onlineSeconds).Scan(&allowed, &online)
+		err := tx.QueryRow(ctx, `SELECT allowed_actions,COALESCE(last_seen>=now()-make_interval(secs=>$2::int),false) AND NOT recovery_pending
+			FROM devices WHERE id=$1 AND revoked_at IS NULL AND recovery_pending=false FOR UPDATE`, id, s.cfg.onlineSeconds).Scan(&allowed, &online)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return missing("Perangkat tidak ditemukan")
 		}
@@ -347,17 +438,25 @@ const deviceSelect = `SELECT jsonb_strip_nulls(jsonb_build_object(
 	'id',d.id,'name',d.name,'installationId',d.installation_id,'locationId',l.id,'locationName',l.name,
 	'storeId',s.id,'storeName',s.name,'sdkVersion',d.sdk_version,'androidVersion',d.android_version,
 	'model',d.model,'allowedActions',d.allowed_actions,'lastSeen',d.last_seen,
-	'online',COALESCE(d.last_seen>=now()-make_interval(secs=>$1::int),false),
+	'online',COALESCE(d.last_seen>=now()-make_interval(secs=>$1::int),false) AND NOT d.recovery_pending,
+	'recoveryPending',d.recovery_pending,
 	'telemetry',CASE WHEN t.id IS NOT NULL THEN jsonb_build_object('recordedAt',t.recorded_at,
 	'memoryFreeBytes',t.memory_free_bytes,'memoryTotalBytes',t.memory_total_bytes,
 	'storageFreeBytes',t.storage_free_bytes,'storageTotalBytes',t.storage_total_bytes,
 	'batteryLevelPercent',t.battery_level_percent,'batteryTemperatureC',t.battery_temperature_c,'charging',t.charging) END,
 	'lastAction',CASE WHEN a.id IS NOT NULL THEN jsonb_build_object('id',a.id,'type',a.action_type,
 	'status',CASE WHEN a.status IN ('PENDING','DELIVERED') AND a.expires_at<=now() THEN 'EXPIRED' ELSE a.status END,
-	'requestedAt',a.requested_at,'expiresAt',a.expires_at,'resultMessage',a.result_message) END
+	'requestedAt',a.requested_at,'expiresAt',a.expires_at,'resultMessage',a.result_message) END,
+	'storageDiagnostic',CASE WHEN sd.checked_at IS NOT NULL THEN jsonb_build_object('checkedAt',sd.checked_at,
+	'source',sd.source,'lifeTimeAUsedPercent',sd.life_time_a_used_percent,'lifeTimeBUsedPercent',sd.life_time_b_used_percent,
+	'preEolInfo',sd.pre_eol_info,'detail',sd.detail) END,
+	'machineTelemetry',CASE WHEN mt.recorded_at IS NOT NULL THEN jsonb_build_object('recordedAt',mt.recorded_at,
+	'source',mt.source,'doorStatus',mt.door_status,'temperatureDisplay',mt.temperature_display) END
 	)) FROM devices d JOIN locations l ON l.id=d.location_id JOIN stores s ON s.id=l.store_id
 	LEFT JOIN LATERAL(SELECT * FROM telemetry WHERE device_id=d.id ORDER BY recorded_at DESC,id DESC LIMIT 1)t ON true
 	LEFT JOIN LATERAL(SELECT * FROM device_actions WHERE device_id=d.id ORDER BY requested_at DESC LIMIT 1)a ON true
+	LEFT JOIN device_storage_diagnostics sd ON sd.device_id=d.id
+	LEFT JOIN device_machine_telemetry mt ON mt.device_id=d.id
 	WHERE d.revoked_at IS NULL`
 
 func (s *server) devices(w http.ResponseWriter, r *http.Request, _ user) error {

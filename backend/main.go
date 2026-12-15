@@ -94,6 +94,9 @@ func databaseConfig() (*pgxpool.Config, error) {
 //go:embed migrations/002_kiosk_navigation.sql
 var kioskNavigationSchema string
 
+//go:embed migrations/003_recovery_diagnostics.sql
+var recoveryDiagnosticsSchema string
+
 func migrate(ctx context.Context, db *pgxpool.Pool) error {
 	tx, err := db.Begin(ctx)
 	if err != nil {
@@ -122,6 +125,9 @@ func migrate(ctx context.Context, db *pgxpool.Pool) error {
 		return errors.New("skema VendGuard tidak lengkap; periksa database sebelum menjalankan migrasi")
 	}
 	if _, err := tx.Exec(ctx, kioskNavigationSchema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, recoveryDiagnosticsSchema); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

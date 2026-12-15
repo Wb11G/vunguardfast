@@ -20,7 +20,7 @@ android {
         versionName = "2.0.0"
         manifestPlaceholders["vendguardDemoLabel"] = "VendGuard Compose Demo"
         buildConfigField("boolean", "VG_UI_PILOT", "false")
-        buildConfigField("String", "VG_PILOT_BASE_URL", "\"\"")
+        buildConfigField("String", "VG_PILOT_BASE_URL", "\"https://impromptu-resilient-army.ngrok-free.dev/\"")
     }
 
     buildFeatures {

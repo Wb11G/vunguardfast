@@ -4,13 +4,17 @@ VendGuard 2.0 mengelola aplikasi kiosk dan vending pada Android 7.0 atau lebih b
 
 Konfigurasi standar mengelola tindakan yang didaftarkan aplikasi host. Untuk mengendalikan satu unit kiosk melalui bingkai dashboard, gunakan [kontrol scrcpy opsional](docs/SCRCPY_DASHBOARD.md) setelah perangkat mengotorisasi kunci ADB di jaringan privat.
 
+Untuk pemulihan setelah uninstall, diagnosa eMMC, jembatan data sensor FASTMART, dan status dukungan kamera, lihat [panduan perangkat dan sensor](docs/RECOVERY-DIAGNOSTICS-MACHINE-VIDEO.md).
+
 ## Yang tersedia
 
 - Enrollment per instalasi dengan kode terbatas pemakaian dan kedaluwarsa.
-- Registrasi tersimpan dipakai kembali saat aplikasi dibuka. Kode enrollment tidak dapat merotasi token perangkat yang sudah terdaftar.
+- Registrasi tersimpan dipakai kembali saat aplikasi dibuka. Setelah uninstall, mesin tetap tercatat offline; admin dapat membuat kode pemulihan sekali pakai yang merotasi token dan memakai ulang identitas perangkat.
 - Token perangkat acak yang hanya disimpan sebagai hash di backend.
 - Penyimpanan registrasi Android terenkripsi dengan Android Keystore.
 - Heartbeat dan telemetri RAM, storage, baterai, suhu baterai, model, dan versi Android.
+- Diagnostik eMMC manual berbasis sysfs untuk perangkat yang menyediakan data; perangkat non-root/OEM yang tidak membuka data ditampilkan `–`, tanpa perkiraan palsu.
+- SDK menerima snapshot suhu/pintu dari callback host FASTMART yang sudah berjalan; VendGuard tidak membuat pembacaan serial atau perintah vending baru.
 - Allowlist tindakan aplikasi: layar pemeliharaan terlihat, refresh status, dan reboot Device Owner.
 - Reboot memakai API resmi DevicePolicyManager dan hanya diiklankan jika aplikasi sudah menjadi Device Owner.
 - Layar pemeliharaan yang terlihat, dapat ditutup, dan berakhir otomatis.

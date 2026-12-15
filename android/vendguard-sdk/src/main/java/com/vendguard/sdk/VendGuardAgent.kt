@@ -11,6 +11,8 @@ import com.vendguard.sdk.model.VendGuardActionResult
 import com.vendguard.sdk.model.VendGuardActionType
 import com.vendguard.sdk.model.VendGuardConnectionState
 import com.vendguard.sdk.model.VendGuardRegistration
+import com.vendguard.sdk.model.VendGuardMachineTelemetry
+import com.vendguard.sdk.model.VendGuardStorageDiagnostic
 import com.vendguard.sdk.model.VendGuardRemoteAction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +40,7 @@ class VendGuardAgent(
     private val actionHttp = HttpClient(registration.baseUrl, timeoutSeconds = 4, retry = false)
     private val json = Json { ignoreUnknownKeys = false }
     private var job: Job? = null
+    @Volatile private var latestMachineTelemetry: VendGuardMachineTelemetry? = null
     private val mutableConnection = MutableStateFlow(VendGuardConnectionState.STOPPED)
     val connection: StateFlow<VendGuardConnectionState> = mutableConnection.asStateFlow()
 
@@ -60,6 +63,7 @@ class VendGuardAgent(
                         model = Build.MANUFACTURER + " " + Build.MODEL,
                         allowedActions = registration.allowedActions.sortedBy { it.name },
                         telemetry = telemetry.collect(),
+                        machineTelemetry = latestMachineTelemetry,
                     )
                     val response = json.decodeFromString<HeartbeatResponse>(
                         http.post(
@@ -108,6 +112,20 @@ class VendGuardAgent(
         job?.cancel()
         job = null
         mutableConnection.value = VendGuardConnectionState.STOPPED
+    }
+
+    /** Forward readings received by the host vending app; this never talks to the machine controller. */
+    fun updateMachineTelemetry(value: VendGuardMachineTelemetry) {
+        require(value.doorStatus == null || value.doorStatus in setOf("OPEN", "CLOSED", "UNKNOWN"))
+        require((value.temperatureDisplay?.length ?: 0) <= 64 && value.temperatureDisplay?.contains('\n') != true)
+        latestMachineTelemetry = value
+    }
+
+    /** Call only after an operator taps diagnostics; this may show the device's root manager prompt. */
+    suspend fun checkAndUploadStorageHealth(): VendGuardStorageDiagnostic {
+        val result = withContext(Dispatchers.IO) { VendGuardStorageHealthCollector().collect() }
+        http.post("/api/v1/device/diagnostics/storage", json.encodeToString(result), authHeaders())
+        return result
     }
 
     private suspend fun execute(action: VendGuardRemoteAction) {

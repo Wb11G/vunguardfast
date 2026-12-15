@@ -37,6 +37,22 @@ export interface Telemetry {
   charging?: boolean;
 }
 
+export interface StorageDiagnostic {
+  checkedAt: string;
+  source: "SYSFS_ROOT" | "SYSFS_USER" | "UNAVAILABLE";
+  lifeTimeAUsedPercent?: number;
+  lifeTimeBUsedPercent?: number;
+  preEolInfo?: number;
+  detail?: string;
+}
+
+export interface MachineTelemetry {
+  recordedAt: string;
+  source: "HOST_CALLBACK";
+  doorStatus?: "OPEN" | "CLOSED" | "UNKNOWN";
+  temperatureDisplay?: string;
+}
+
 export interface DeviceAction {
   id: string;
   type: ActionType;
@@ -60,7 +76,10 @@ export interface Device {
   allowedActions: ActionType[];
   lastSeen?: string;
   online: boolean;
+  recoveryPending?: boolean;
   telemetry?: Telemetry;
+  storageDiagnostic?: StorageDiagnostic;
+  machineTelemetry?: MachineTelemetry;
   lastAction?: DeviceAction;
 }
 

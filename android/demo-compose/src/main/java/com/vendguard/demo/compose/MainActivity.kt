@@ -246,6 +246,9 @@ private fun VendGuardScreen(
                 onClick = app::showDiagnostics,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("Lihat telemetri lokal") }
+            Button(onClick = app::checkStorageHealth, enabled = enrolled, modifier = Modifier.fillMaxWidth()) {
+                Text("Cek kesehatan eMMC (perlu akses root/OEM)")
+            }
             Button(onClick = openScreenShare, modifier = Modifier.fillMaxWidth()) {
                 Text("Berbagi layar ke dashboard")
             }

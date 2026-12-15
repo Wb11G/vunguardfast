@@ -4,6 +4,7 @@ import android.app.Application
 import com.vendguard.sdk.VendGuardAgent
 import com.vendguard.sdk.VendGuardEnrollment
 import com.vendguard.sdk.VendGuardTelemetryCollector
+import com.vendguard.sdk.VendGuardStorageHealthCollector
 import com.vendguard.sdk.device.DeviceOwnerRebooter
 import com.vendguard.sdk.maintenance.VendGuardMaintenanceScreen
 import com.vendguard.sdk.model.VendGuardActionResult
@@ -79,6 +80,22 @@ class DemoApplication : Application() {
         mutableDiagnostics.value = "RAM bebas ${telemetry.memoryFreeBytes} byte · " +
             "Penyimpanan bebas ${telemetry.storageFreeBytes} byte · " +
             "Suhu baterai ${telemetry.batteryTemperatureC ?: "–"} °C"
+    }
+
+    fun checkStorageHealth() {
+        scope.launch {
+            val current = agent
+            val result = if (current != null) {
+                runCatching { current.checkAndUploadStorageHealth() }
+                    .getOrElse { VendGuardStorageHealthCollector().collect() }
+            } else {
+                VendGuardStorageHealthCollector().collect()
+            }
+            mutableDiagnostics.value = (mutableDiagnostics.value.orEmpty() + "\n" +
+                "eMMC: A ${result.lifeTimeAUsedPercent?.let { "≈ $it% terpakai" } ?: "–"}, " +
+                "B ${result.lifeTimeBUsedPercent?.let { "≈ $it% terpakai" } ?: "–"}, " +
+                "Pre-EOL ${result.preEolInfo ?: "–"} · ${result.detail}").trim()
+        }
     }
 
     private fun navigate(type: VendGuardActionType): VendGuardActionResult {
