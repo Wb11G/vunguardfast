@@ -1,5 +1,7 @@
 # Kebijakan Keamanan
 
+Kontrol keamanan berlaku pada semua host. Untuk server Windows, macOS, atau Linux, bind database/backend/admin ke localhost bila hanya dipublikasikan lewat Caddy dan ngrok. Untuk Andronix, gunakan [panduan native tanpa Docker](docs/ANDRONIX.md); jangan buka PostgreSQL atau backend langsung ke internet. Jalur deployment Compose/cloud dijelaskan di [deployment](docs/DEPLOYMENT.md).
+
 Laporkan kerentanan melalui kanal privat organisasi yang mengoperasikan deployment. Jangan memasukkan token, password, data toko, identitas perangkat, atau log produksi ke issue publik.
 
 ## Batas keamanan

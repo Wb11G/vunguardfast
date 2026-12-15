@@ -1,5 +1,7 @@
 # Status Implementasi dan Validasi
 
+Dokumen ini mencatat status fitur, bukan langkah instalasi. Cara menjalankan server menurut platform ada di [konfigurasi Windows/macOS/Linux](CONFIGURATION.md), [panduan Andronix tanpa Docker](ANDRONIX.md), dan [panduan tunnel ngrok](NGROK.md).
+
 Validasi awal Android dan admin dilakukan pada 3 Desember 2026, diikuti migrasi Go pada 7 Desember 2026. Validasi khusus fitur layar langsung dicatat pada bagian di bawah.
 
 ## Diimplementasikan

@@ -1,5 +1,7 @@
 # Kontrak API VendGuard 2.0
 
+Kontrak HTTP ini sama di semua host. Jalankan Go backend dengan PostgreSQL di Windows, macOS, atau Linux; untuk Andronix gunakan PostgreSQL Dev Pack dan [panduan native tanpa Docker](ANDRONIX.md). Rute dashboard browser melewati Next.js, sedangkan rute perangkat dan health dapat diteruskan langsung oleh Caddy.
+
 Base path admin dan perangkat adalah `/api/v1`. Data terstruktur memakai JSON UTF-8. Gambar layar memakai `image/jpeg`.
 
 ## Autentikasi

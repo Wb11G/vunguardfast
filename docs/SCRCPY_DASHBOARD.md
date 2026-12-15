@@ -1,5 +1,7 @@
 # Kontrol scrcpy dari dashboard VendGuard
 
+Kontrol scrcpy dashboard memerlukan layanan scrcpy dan ADB privat pada host Windows, macOS, atau Linux dengan Docker Compose. Fitur ini tidak termasuk jalur Andronix tanpa Docker; server VendGuard standar tetap dapat berjalan di Andronix mengikuti [panduan ini](ANDRONIX.md).
+
 Setelah perangkat didaftarkan ke VendGuard dan diotorisasi melalui ADB resmi, operator bisa membuka tampilan scrcpy langsung pada detail perangkat. VendGuard mencatat siapa yang memulai dan mengakhiri sesi. Konfigurasi pertama dibatasi untuk satu perangkat dan satu sesi bersamaan.
 
 ## Persiapan satu unit
