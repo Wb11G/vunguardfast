@@ -243,13 +243,13 @@ export PGHOST=127.0.0.1
 export PGPORT=5432
 export PGDATABASE=vendguard
 export PGUSER=vendguard
-export PGPASSWORD='GANTI_DENGAN_PASSWORD_DATABASE'
+export PGPASSWORD='sdiqbwfoqwhfuiqhfuiqhfquihwdquidhqidxcz'
 export PGSSLMODE=disable
 export LISTEN_HOST=127.0.0.1
 export PORT=8080
 export JWT_SECRET="$(openssl rand -hex 32)"
 export BOOTSTRAP_ADMIN_USERNAME=admin
-export BOOTSTRAP_ADMIN_PASSWORD='GANTI_DENGAN_PASSWORD_ADMIN_MINIMAL_12_KARAKTER'
+export BOOTSTRAP_ADMIN_PASSWORD='Werty12345678@'
 go run .
 ```
 

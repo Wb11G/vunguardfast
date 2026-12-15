@@ -85,8 +85,30 @@ export BACKEND_INTERNAL_URL=http://127.0.0.1:8080
 corepack pnpm install --frozen-lockfile
 corepack pnpm dev --hostname 127.0.0.1 --port 3000
 ```
+cd /home/agent/Documents/fastremote/vunguardfast/admin
+
+rm -rf .next
+
+export BACKEND_INTERNAL_URL=http://127.0.0.1:8080
+
+corepack pnpm dev --webpack --hostname 127.0.0.1 --port 3000
 
 Mode `dev` cocok untuk percobaan awal tanpa membuat build produksi. Biarkan terminal ini terbuka.
+
+Jika error gunakan mode prod di next jsnya
+cd /home/agent/Documents/fastremote/vunguardfast/admin
+
+rm -rf .next
+
+export BACKEND_INTERNAL_URL=http://127.0.0.1:8080
+export NEXT_TELEMETRY_DISABLED=1
+
+corepack pnpm exec next build --webpack
+
+seteleh itu jalankan 
+corepack pnpm exec next start \
+  --hostname 127.0.0.1 \
+  --port 3000
 
 ## 5. Satukan dashboard dan API melalui Caddy
 
@@ -116,6 +138,40 @@ EOF
 "$HOME/caddy" validate --config ./Caddyfile.andronix
 "$HOME/caddy" run --config ./Caddyfile.andronix
 ```
+jika error https
+cd /home/agent/Documents/fastremote/vunguardfast
+
+cp Caddyfile.andronix Caddyfile.andronix.bak
+
+cat > Caddyfile.andronix <<'EOF'
+{
+    admin off
+    auto_https off
+}
+
+http://:8787 {
+    bind 127.0.0.1
+
+    log
+
+    @device path /api/v1/device/* /health /health/*
+
+    handle @device {
+        reverse_proxy 127.0.0.1:8080
+    }
+
+    handle {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up X-Forwarded-Proto https
+        }
+    }
+}
+EOF
+
+caddy fmt --overwrite Caddyfile.andronix
+
+caddy validate --config Caddyfile.andronix --adapter caddyfile && \
+caddy run --config Caddyfile.andronix --adapter caddyfile
 
 Caddy meneruskan `/api/v1/device/*` dan `/health/*` ke Go. Halaman dashboard dan rute admin lainnya diteruskan ke Next.js. Next.js memakai `BACKEND_INTERNAL_URL` untuk berbicara dengan backend, sedangkan header HTTPS dari Caddy membuat cookie login memiliki atribut `Secure`.
 
