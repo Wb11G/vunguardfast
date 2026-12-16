@@ -2,17 +2,20 @@ package com.vendguard.sdk.screen
 
 import android.Manifest
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.vendguard.sdk.VendGuardEnrollment
+import com.vendguard.sdk.device.DeviceOwnerRebooter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +36,16 @@ class ScreenShareActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        getSystemService(NotificationManager::class.java).cancel(ScreenRequestMonitorService.REQUEST_ID)
+        if (intent.getStringExtra(REQUEST_ID) != null && DeviceOwnerRebooter(this).isSupported() &&
+            !getSystemService(KeyguardManager::class.java).isKeyguardLocked) {
+            if (Build.VERSION.SDK_INT >= 27) {
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON)
+            }
+        }
         pendingId = savedInstanceState?.getString("pendingId")
         pendingQuality = savedInstanceState?.getInt("pendingQuality") ?: 720
         pendingCodec = savedInstanceState?.getString("pendingCodec") ?: "jpeg"
@@ -57,6 +70,7 @@ class ScreenShareActivity : Activity() {
                 text = "Hentikan berbagi layar"
                 setOnClickListener {
                     stopService(Intent(this@ScreenShareActivity, ScreenShareService::class.java))
+                    stopService(Intent(this@ScreenShareActivity, com.vendguard.sdk.privileged.PrivilegedScreenService::class.java))
                     message.text = "Berbagi layar dihentikan."
                     share.isEnabled = true
                 }
@@ -84,7 +98,7 @@ class ScreenShareActivity : Activity() {
     }
 
     private fun findRequest() {
-        if (ScreenShareService.running) {
+        if (ScreenShareConsent.sharingActive) {
             message.text = "Berbagi layar sudah aktif. Gunakan tombol Hentikan untuk menutup sesi."
             return
         }
@@ -105,13 +119,19 @@ class ScreenShareActivity : Activity() {
                     return@launch
                 }
                 if (isFinishing || intent.getStringExtra(REQUEST_ID)?.let { it != request.id } == true) return@launch
+                if (request.androidControl && !ScreenInputService.isReady()) {
+                    message.text = "Aktifkan Kendali sentuh VendGuard di Pengaturan Android, lalu coba lagi."
+                    return@launch
+                }
                 message.text = "Permintaan dari ${request.operator}. Setujui dialog Android untuk membagikan layar."
                 pendingId = request.id
                 pendingQuality = request.quality
                 pendingCodec = request.codec
                 pendingFps = request.fps
                 pendingKeepalive = request.keepalive
-                startActivityForResult(ScreenShareConsent.createSystemConsentIntent(this@ScreenShareActivity), CONSENT)
+                if (request.androidConsent) ScreenInputService.disarmAutoConsent()
+                else if (ScreenInputService.isReady()) ScreenInputService.armAutoConsent(request.id)
+                startActivityForResult(ScreenShareConsent.createSystemConsentIntent(this@ScreenShareActivity, request.androidConsent && !request.androidControl), CONSENT)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -135,11 +155,27 @@ class ScreenShareActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != CONSENT) return
+        ScreenInputService.disarmAutoConsent()
         val id = pendingId
         pendingId = null
         if (resultCode != RESULT_OK || data == null || id == null) {
             message.text = "Berbagi layar dibatalkan."
-            finish()
+            share.isEnabled = false
+            val saved = VendGuardEnrollment.load(this)
+            if (saved == null || id == null) {
+                finish()
+            } else {
+                // Clear this request only. An offline server will expire it independently.
+                scope.launch {
+                    try {
+                        kotlinx.coroutines.withTimeoutOrNull(2_000) { ScreenRelayClient(saved).stop(id) }
+                    } catch (_: java.io.IOException) {
+                        // No video or input has started.
+                    } finally {
+                        finish()
+                    }
+                }
+            }
             return
         }
         try {
@@ -160,6 +196,7 @@ class ScreenShareActivity : Activity() {
     }
 
     override fun onDestroy() {
+        ScreenInputService.disarmAutoConsent()
         scope.cancel()
         super.onDestroy()
     }

@@ -2,18 +2,33 @@
     <application
         android:name=".DemoApplication"
         android:allowBackup="false"
+        android:icon="@drawable/vg_fastmart_logo"
         android:label="${vendguardDemoLabel}"
         android:supportsRtl="true"
         android:theme="@style/Theme.VendGuardCompose"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"
+            android:theme="@style/Theme.VendGuardCompose.Startup"
+            android:launchMode="singleTask"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Disabled until the local operator opens the Home selector during setup. -->
+        <activity-alias
+            android:name="${applicationId}.KioskHomeAlias"
+            android:targetActivity=".MainActivity"
+            android:enabled="false"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
     </application>
 </manifest>
 

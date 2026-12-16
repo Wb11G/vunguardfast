@@ -43,6 +43,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 
 class ScreenShareService : Service() {
@@ -114,6 +115,15 @@ class ScreenShareService : Service() {
         return START_NOT_STICKY
     }
 
+    private suspend fun dispatchScreenInput(input: ScreenInput) {
+        ScreenInputService.dispatch(input)
+        when (input.kind) {
+            "swipe" -> delay(maxOf(65, input.durationMs.coerceIn(100, 1500)).toLong())
+            "tap" -> delay(65L)
+            else -> Unit
+        }
+    }
+
     private suspend fun stream(relay: ScreenRelayClient, id: String, consent: Intent, quality: Int, requestedCodec: String, fps: Int, keepalive: Boolean) {
         val manager = getSystemService(MediaProjectionManager::class.java)
         val projection = manager.getMediaProjection(Activity.RESULT_OK, consent) ?: return
@@ -136,13 +146,27 @@ class ScreenShareService : Service() {
                     ) ?: return
                     try {
                         startAttempted = true
-                        relay.start(id, if (encoder == null) "jpeg" else "h264")
+                        relay.start(id, if (encoder == null) "jpeg" else "h264", mediaProjection = true, touchReady = ScreenInputService.isReady())
                         coroutineScope {
                             val inputPoll = launch {
+                                var retryStreamAt = 0L
                                 while (isActive) {
-                                    if (ScreenInputService.isReady()) {
-                                        relay.nextInput(id)?.let(ScreenInputService::dispatch)
-                                        delay(150)
+                                    if (ScreenInputService.isReady() && android.os.SystemClock.elapsedRealtime() >= retryStreamAt) {
+                                        try {
+                                            relay.inputEvents(id).collect { input -> dispatchScreenInput(input) }
+                                        } catch (_: IOException) {
+                                            // APK baru masih bisa memakai backend atau proxy yang hanya mendukung polling.
+                                        }
+                                        retryStreamAt = android.os.SystemClock.elapsedRealtime() + 30_000L
+                                        relay.checkSession(id)
+                                    } else if (ScreenInputService.isReady()) {
+                                        val started = android.os.SystemClock.elapsedRealtime()
+                                        val input = relay.nextInput(id)
+                                        if (input != null) {
+                                            dispatchScreenInput(input)
+                                        } else if (android.os.SystemClock.elapsedRealtime() - started < 150) {
+                                            delay(150)
+                                        }
                                     } else {
                                         if (keepalive) relay.checkSession(id)
                                         delay(2_000)
@@ -184,6 +208,7 @@ class ScreenShareService : Service() {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 400_000L)
             val bitrate = when (quality) { 420 -> 1_200_000; 1080 -> 4_000_000; else -> 2_500_000 }
             setInteger(MediaFormat.KEY_BIT_RATE, if (fps == 60) bitrate * 2 else bitrate)
             if (Build.VERSION.SDK_INT >= 29) setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, fps.toFloat())
@@ -341,7 +366,7 @@ class ScreenShareService : Service() {
         const val KEEPALIVE = "com.vendguard.screen.keepalive"
         const val CONSENT = "com.vendguard.screen.consent"
         private const val STOP = "com.vendguard.screen.stop"
-        private const val CHANNEL = "vendguard_screen"
+        internal const val CHANNEL = "vendguard_screen"
         private const val NOTIFICATION_ID = 724
         @Volatile var running = false
             private set

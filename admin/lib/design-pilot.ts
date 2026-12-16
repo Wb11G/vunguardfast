@@ -28,8 +28,8 @@ export type Settings = {
   component: "outlined" | "filled";
 };
 export const defaults: Settings = {
-  variation: "desk", appearance: "light", primary: "#0b6157", accent: "#9b580e",
-  type: "system", spacing: 16, density: "compact", radius: 12, elevation: "flat",
+  variation: "desk", appearance: "light", primary: "#101579", accent: "#9b580e",
+  type: "system", spacing: 16, density: "compact", radius: 8, elevation: "flat",
   glass: 10, icons: "outline", nav: "side", motion: "subtle", chart: "bars", component: "outlined",
 };
 export const presets: Record<Settings["variation"], Partial<Settings>> = {

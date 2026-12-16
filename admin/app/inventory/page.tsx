@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
 import { useSession } from "@/components/useSession";
@@ -55,17 +56,17 @@ export default function InventoryPage() {
   const canEdit = user.role === "ADMIN";
   return (
     <AdminShell user={user}>
-      <header className="pageHeader"><div><span className="eyebrow">Inventaris</span><h1>Toko dan lokasi</h1><p>Enrollment selalu dikaitkan ke lokasi operasional.</p></div></header>
+      <header className="pageHeader"><div><span className="eyebrow">Inventaris</span><h1>Toko dan lokasi</h1><p>Kelola lokasi mesin dan kode pendaftaran untuk lokasi yang sudah tersedia.</p></div>{canEdit && <Link href="/setup" className="secondaryButton">Setup tanpa lokasi</Link>}</header>
       {message && <p className="infoBanner">{message}</p>}
       <section className="inventoryGrid">
         <article className="panel">
           <h2>Toko</h2>
           <div className="recordList">{stores.map((store) => <div key={store.id}><strong>{store.name}</strong><span>{store.code} · {store.timezone}</span><small>{store.address || "Alamat belum diisi"}</small></div>)}</div>
           {canEdit && <form className="stackForm" onSubmit={(event) => createStore(event).catch((error) => setMessage(error.message))}>
-            <input name="code" aria-label="Kode toko" placeholder="Kode, contoh TOKO_01" required />
-            <input name="name" aria-label="Nama toko" placeholder="Nama toko" required />
-            <input name="address" aria-label="Alamat" placeholder="Alamat" />
-            <input name="timezone" aria-label="Zona waktu" defaultValue="Asia/Bangkok" required />
+            <label>Kode toko<input name="code" aria-label="Kode toko" placeholder="Kode, contoh TOKO_01" required /></label>
+            <label>Nama toko<input name="name" aria-label="Nama toko" placeholder="Nama toko" required /></label>
+            <label>Alamat<input name="address" aria-label="Alamat" placeholder="Alamat" /></label>
+            <label>Zona waktu<input name="timezone" aria-label="Zona waktu" defaultValue="Asia/Bangkok" required /></label>
             <button className="primaryButton">Tambah toko</button>
           </form>}
         </article>
@@ -73,18 +74,18 @@ export default function InventoryPage() {
           <h2>Lokasi perangkat</h2>
           <div className="recordList">{locations.map((location) => <div key={location.id}><strong>{location.name}</strong><span>{location.storeName} · {location.code}</span><small>{location.description || "Tanpa catatan"}</small></div>)}</div>
           {canEdit && <form className="stackForm" onSubmit={(event) => createLocation(event).catch((error) => setMessage(error.message))}>
-            <select name="storeId" aria-label="Toko" required defaultValue=""><option value="" disabled>Pilih toko</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select>
-            <input name="code" aria-label="Kode lokasi" placeholder="Kode, contoh LOBBY" required />
-            <input name="name" aria-label="Nama lokasi" placeholder="Nama lokasi" required />
-            <input name="description" aria-label="Catatan lokasi" placeholder="Catatan lokasi" />
+            <label>Toko<select name="storeId" aria-label="Toko" required defaultValue=""><option value="" disabled>Pilih toko</option>{stores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}</select></label>
+            <label>Kode lokasi<input name="code" aria-label="Kode lokasi" placeholder="Kode, contoh LOBBY" required /></label>
+            <label>Nama lokasi<input name="name" aria-label="Nama lokasi" placeholder="Nama lokasi" required /></label>
+            <label>Catatan lokasi<input name="description" aria-label="Catatan lokasi" placeholder="Catatan lokasi" /></label>
             <button className="primaryButton">Tambah lokasi</button>
           </form>}
         </article>
         {canEdit && <article className="panel enrollmentPanel">
           <h2>Kode enrollment</h2>
-          <p>Kode dapat dibatasi satu pemakaian dan kedaluwarsa otomatis.</p>
+          <p>Pilih lokasi tujuan. Untuk mesin yang belum memiliki lokasi, gunakan <Link className="textLink" href="/setup">Setup awal</Link>.</p>
           <form className="stackForm" onSubmit={(event) => createCode(event).catch((error) => setMessage(error.message))}>
-            <select name="locationId" aria-label="Lokasi perangkat" required defaultValue=""><option value="" disabled>Pilih lokasi</option>{locations.map((location) => <option key={location.id} value={location.id}>{location.storeName} · {location.name}</option>)}</select>
+            <label>Lokasi perangkat<select name="locationId" aria-label="Lokasi perangkat" required defaultValue=""><option value="" disabled>Pilih lokasi</option>{locations.map((location) => <option key={location.id} value={location.id}>{location.storeName} · {location.name}</option>)}</select></label>
             <label>Kedaluwarsa<input name="expiresAt" type="datetime-local" required /></label>
             <label>Maksimal pemakaian<input name="maxUses" type="number" min="1" max="1000" defaultValue="1" required /></label>
             <button className="primaryButton">Buat kode</button>

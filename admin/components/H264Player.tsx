@@ -4,6 +4,8 @@ import { type PointerEvent, useEffect, useRef } from "react";
 
 type Props = {
   src: string;
+  targetFps: 30 | 60;
+  onPointerMove: (event: PointerEvent<HTMLCanvasElement>) => void;
   onReady: (width: number, height: number) => void;
   onFps: (fps: number) => void;
   onError: (message: string) => void;
@@ -25,7 +27,7 @@ function codecFromAnnexB(bytes: Uint8Array): string | null {
   return null;
 }
 
-export function H264Player({ src, onReady, onFps, onError, onPointerDown, onPointerUp, onPointerCancel }: Props) {
+export function H264Player({ src, targetFps, onPointerMove, onReady, onFps, onError, onPointerDown, onPointerUp, onPointerCancel }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const callbacks = useRef({ onReady, onFps, onError });
   callbacks.current = { onReady, onFps, onError };
@@ -36,8 +38,17 @@ export function H264Player({ src, onReady, onFps, onError, onPointerDown, onPoin
     let closed = false;
     let ready = false;
     let decoded = 0;
+    let measuredAt = performance.now();
+    let lastPacketAt = measuredAt;
+    const startedAt = measuredAt;
     const fpsTimer = window.setInterval(() => {
-      if (!closed) callbacks.current.onFps(decoded);
+      const now = performance.now();
+      if (!closed && (now - lastPacketAt > 15_000 || (!ready && now - startedAt > 12_000))) {
+        callbacks.current.onError("Menunggu gambar pertama. Menyambung ulang…");
+        return;
+      }
+      if (!closed) callbacks.current.onFps(Math.round(decoded * 1000 / Math.max(1, now - measuredAt)));
+      measuredAt = now;
       decoded = 0;
     }, 1_000);
 
@@ -74,6 +85,7 @@ export function H264Player({ src, onReady, onFps, onError, onPointerDown, onPoin
         const { done, value } = await reader.read();
         if (done) throw new Error("Aliran video terputus.");
         if (!value) continue;
+        lastPacketAt = performance.now();
         const joined = new Uint8Array(pending.length + value.length);
         joined.set(pending);
         joined.set(value, pending.length);
@@ -94,6 +106,7 @@ export function H264Player({ src, onReady, onFps, onError, onPointerDown, onPoin
             if (!codec) throw new Error("Parameter H.264 tidak tersedia pada keyframe.");
             const config: VideoDecoderConfig = { codec, optimizeForLatency: true, hardwareAcceleration: "prefer-hardware" };
             if (!(await VideoDecoder.isConfigSupported(config)).supported) throw new Error(`Browser tidak mendukung ${codec}.`);
+            if (closed) return;
             decoder.configure(config);
             currentConfig = config;
             configured = true;
@@ -106,7 +119,7 @@ export function H264Player({ src, onReady, onFps, onError, onPointerDown, onPoin
           }
           if (needsKey && !key) continue;
           if (key) needsKey = false;
-          timestamp += 16_667;
+          timestamp += Math.round(1_000_000 / targetFps);
           decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp, data: bytes }));
         }
         pending = joined.slice(offset);
@@ -122,8 +135,8 @@ export function H264Player({ src, onReady, onFps, onError, onPointerDown, onPoin
       window.clearInterval(fpsTimer);
       if (decoder && decoder.state !== "closed") decoder.close();
     };
-  }, [src]);
+  }, [src, targetFps]);
 
   return <canvas ref={canvas} className="screenFrame" aria-label="Tampilan langsung layar perangkat"
-    onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} />;
+    onPointerMove={onPointerMove} onPointerDown={onPointerDown} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} />;
 }

@@ -33,7 +33,7 @@ export default function UsersPage() {
   if (loading || !user) return <div className="centerMessage">Memuat akun…</div>;
   return (
     <AdminShell user={user}>
-      <header className="pageHeader"><div><span className="eyebrow">RBAC</span><h1>Akun operator</h1><p>ADMIN mengelola, OPERATOR menjalankan aksi, VIEWER hanya membaca.</p></div></header>
+      <header className="pageHeader"><div><h1>Akun operator</h1><p>Admin mengelola akun, operator menjalankan tindakan, dan viewer hanya melihat data.</p></div></header>
       {message && <p className="infoBanner">{message}</p>}
       <section className="inventoryGrid">
         <article className="panel">
@@ -43,9 +43,9 @@ export default function UsersPage() {
         <article className="panel">
           <h2>Buat akun</h2>
           <form className="stackForm" onSubmit={(event) => create(event).catch((error) => setMessage(error.message))}>
-            <input name="username" placeholder="Nama pengguna" required maxLength={80} />
-            <input name="password" type="password" placeholder="Minimal 12 karakter" required minLength={12} autoComplete="new-password" />
-            <select name="role" defaultValue="VIEWER"><option value="ADMIN">ADMIN</option><option value="OPERATOR">OPERATOR</option><option value="VIEWER">VIEWER</option></select>
+            <label>Nama pengguna<input name="username" placeholder="Nama pengguna" required maxLength={80} /></label>
+            <label>Kata sandi<input name="password" type="password" placeholder="Minimal 12 karakter" required minLength={12} autoComplete="new-password" /></label>
+            <label>Peran<select name="role" defaultValue="VIEWER"><option value="ADMIN">ADMIN</option><option value="OPERATOR">OPERATOR</option><option value="VIEWER">VIEWER</option></select></label>
             <button className="primaryButton">Buat akun</button>
           </form>
         </article>

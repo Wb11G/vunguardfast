@@ -53,6 +53,8 @@ Response 201:
 }
 ```
 
+Untuk setup awal tanpa lokasi, respons 201 tetap memuat `"locationId":""` agar kompatibel dengan SDK Kotlin saat ini. Nilai dari registrasi lokal menunjukkan lokasi saat pendaftaran. Penempatan terbaru dibaca lewat API admin.
+
 Installation ID hanya dapat didaftarkan sekali. SDK memakai kembali registrasi lokal ketika tersedia. Jika respons enrollment hilang sebelum registrasi tersimpan, petugas harus memulai instalasi baru dan meminta kode baru. Kode enrollment tidak dapat mengganti token perangkat lama.
 
 ### POST /api/v1/device/heartbeat
@@ -113,7 +115,8 @@ Respons 200 memuat satu aksi dengan `id`, `type`, dan `expiresAt`. Respons 204 b
 | POST | `/stores` | ADMIN | Buat toko |
 | GET | `/locations` | VIEWER | Daftar lokasi |
 | POST | `/locations` | ADMIN | Buat lokasi |
-| POST | `/enrollment-codes` | ADMIN | Buat kode enrollment |
+| POST | `/enrollment-codes` | ADMIN | Kode untuk lokasi tertentu atau kode setup awal satu kali |
+| POST | `/devices/{id}/location` | ADMIN | Penempatan pertama mesin tanpa lokasi |
 | GET | `/devices` | VIEWER | Daftar perangkat dan metrik terbaru |
 | GET | `/devices/{id}` | VIEWER | Detail perangkat |
 | POST | `/devices/{id}/actions` | OPERATOR | Antrekan aksi allowlist |
@@ -125,6 +128,25 @@ Respons 200 memuat satu aksi dengan `id`, `type`, dan `expiresAt`. Respons 204 b
 | POST | `/devices/{id}/screen/{session}/stop` | OPERATOR pemilik sesi | Hapus sesi dan gambar. Respons 204. |
 | POST | `/devices/{id}/screen/{session}/input` | OPERATOR pemilik sesi | Saat sesi aktif dan gambar tersedia, antrekan `tap`, `swipe`, atau tombol perangkat terbatas. Respons 202. |
 | GET | `/audit` | ADMIN | Audit terbaru |
+
+### Setup awal dan penempatan
+
+Kirim `POST /api/v1/enrollment-codes` dengan `{"unassigned":true,"expiresAt":"2030-01-01T00:00:00Z","maxUses":1}`. Sesuaikan waktu contoh dengan masa berlaku singkat di masa depan. Tanpa `unassigned:true`, UUID `locationId` tetap wajib. Kombinasi lokasi dengan mode tanpa lokasi atau kuota di atas satu ditolak dengan HTTP 400. Kode digunakan lewat alur `/device/enroll` biasa.
+
+Pada `GET /devices` dan `GET /devices/{id}`, kolom `locationId`, `locationName`, `storeId` dan `storeName` berupa string kosong selama mesin belum ditempatkan. Dalam PostgreSQL, `location_id` memakai NULL. Klien tidak perlu membuat toko sementara.
+
+Admin mengirim `POST /api/v1/devices/{id}/location` dengan `{"locationId":"UUID-lokasi"}`. Server menentukan toko dari lokasi dan mengembalikan HTTP 204. Perangkat atau lokasi yang tidak ditemukan menghasilkan 404. Mesin yang sudah ditempatkan atau sedang dalam pemulihan menghasilkan 409. Token perangkat dan ID mesin dipertahankan. Audit mencatat `SETUP_CODE_CREATED` serta `DEVICE_LOCATION_ASSIGNED` tanpa menyimpan kode asli.
+
+### Laporan penyimpanan
+
+Menu Penyimpanan menggunakan `GET /api/v1/devices`. Data kapasitas berasal dari `telemetry.storageFreeBytes` dan `telemetry.storageTotalBytes`. Objek `storageDiagnostic` tersedia setelah perangkat mengirim `POST /api/v1/device/diagnostics/storage` dengan autentikasi perangkat. Respons sukses 204. Server menyimpan laporan terakhir per mesin. Kolom `checkedAt` menunjukkan waktu penerimaan oleh server.
+
+| Kolom laporan | Arti |
+|---|---|
+| `source` | `SYSFS_USER`, `SYSFS_ROOT`, atau `UNAVAILABLE` |
+| `preEolInfo` | 1 normal, 2 perhatian, 3 kritis. Bisa kosong |
+| `lifeTimeAUsedPercent`, `lifeTimeBUsedPercent` | Estimasi umur terpakai, dapat kosong |
+| `detail` | Keterangan opsional dari perangkat |
 
 ## Endpoint perangkat untuk sesi layar
 
@@ -165,3 +187,16 @@ Heartbeat terautentikasi menyinkronkan tiga aksi navigasi kiosk dari `allowedAct
 
 Status utama mencakup 400 untuk input tidak valid, 401 untuk kredensial, 403 untuk peran tanpa hak, 404 untuk objek yang tidak ada, 409 untuk konflik state, dan 500 untuk error internal.
 
+
+## Pemulihan kiosk dan lintasan input · 16 Desember 2026
+
+SDK memakai header `X-VendGuard-Remote-Readiness: 1` dan `X-VendGuard-Recovery: 2` pada heartbeat. Hanya klien yang meminta keduanya menerima `supportsRecoveryV2: true`. Klien baru menunggu dukungan sebelum mengirim tambahan `remoteReadiness`. Server menyimpan laporan dalam JSONB yang sudah ada. Laporan awal dapat kosong sampai negosiasi selesai.
+
+| Kolom opsional | Makna |
+|---|---|
+| `captureTier`, `hasRoot` | Saat ini hanya ANDROID_CONSENT. Bukti positif root berasal dari diagnostik eMMC lokal yang berhasil melalui root. Nilai kosong berarti tidak diketahui. |
+| `homeSelected`, `hostView` | Aplikasi dipilih sebagai beranda serta tampilan HOME, SETUP, SUPPORT, DIAGNOSTICS, MAINTENANCE atau BACKGROUND. |
+| `uptimeSeconds`, `pollAgeSeconds` | Detik sejak boot dan umur pemeriksaan permintaan terakhir saat sampel dibuat. Nilai kedua dapat kosong dan tidak boleh melampaui uptime. |
+| `requestNotifications`, `sessionNotifications`, `screenInteractive`, `touchReady`, `sharing` | Status kanal permintaan dan sesi, layar, layanan sentuh terhubung dan layanan berbagi aktif. Semua bersifat informatif dan tidak memberikan hak akses. |
+
+Android mengiklankan dukungan lintasan dengan `POST /api/v1/device/screen/{session}/start?path=1` setelah persetujuan. Web menerima `pathInput: true` dari status dan dapat menyertakan `points` berisi maksimal 32 titik tengah dengan koordinat x dan y dalam rentang 0–1 untuk swipe. Titik di luar layar ditolak. Gestur dikirim sekali saat dilepas. Klien lama tetap menerima swipe lurus. Untuk koneksi SSE SDK baru, `?pace=gesture` memakai jeda dasar 65 ms dan menunggu durasi swipe yang lebih panjang. Sesudah SSE terputus, SDK mencoba lagi setelah 30 detik jika sesi masih aktif dan polling masih berhasil. Lihat [uji setelah reboot](REMOTE-SETELAH-BOOT.md).

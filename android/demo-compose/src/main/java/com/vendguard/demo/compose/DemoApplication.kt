@@ -1,15 +1,22 @@
 package com.vendguard.demo.compose
 
 import android.app.Application
+import com.vendguard.sdk.EnrollmentRecovery
+import com.vendguard.sdk.KioskView
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
+import com.vendguard.sdk.device.KioskHome
 import com.vendguard.sdk.VendGuardAgent
 import com.vendguard.sdk.VendGuardEnrollment
 import com.vendguard.sdk.VendGuardTelemetryCollector
-import com.vendguard.sdk.VendGuardStorageHealthCollector
 import com.vendguard.sdk.device.DeviceOwnerRebooter
 import com.vendguard.sdk.maintenance.VendGuardMaintenanceScreen
 import com.vendguard.sdk.model.VendGuardActionResult
 import com.vendguard.sdk.model.VendGuardActionType
 import com.vendguard.sdk.model.VendGuardRegistration
+import com.vendguard.sdk.model.VendGuardStorageDiagnostic
+import com.vendguard.sdk.model.VendGuardConnectionState
+import com.vendguard.sdk.model.VendGuardTelemetry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,8 +30,13 @@ class DemoApplication : Application() {
     private var agent: VendGuardAgent? = null
     private var connectionObserver: Job? = null
     var mainVisible = false
-    private val mutableDiagnostics = MutableStateFlow<String?>(null)
+    var currentTab = KioskView.HOME
+    private val mutableHomeRequests = MutableStateFlow(0)
+    val homeRequests = mutableHomeRequests.asStateFlow()
+    private val mutableDiagnostics = MutableStateFlow<VendGuardTelemetry?>(null)
     val diagnostics = mutableDiagnostics.asStateFlow()
+    private val mutableStorage = MutableStateFlow<VendGuardStorageDiagnostic?>(null)
+    val storage = mutableStorage.asStateFlow()
     private val mutableNavigationEnabled = MutableStateFlow(false)
     val navigationEnabled = mutableNavigationEnabled.asStateFlow()
     private val mutableEnrolled = MutableStateFlow(false)
@@ -34,7 +46,9 @@ class DemoApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        VendGuardEnrollment.load(this)?.let(::startAgent)
+        EnrollmentRecovery.restore(this, scope, pending = {
+            mutableStatus.value = "Menunggu kunci Android. Registrasi tersimpan tetap dipertahankan."
+        }, ready = { if (agent == null) startAgent(it) })
     }
 
     fun startAgent(registration: VendGuardRegistration) {
@@ -52,7 +66,12 @@ class DemoApplication : Application() {
                 VendGuardActionType.KIOSK_DIAGNOSTICS to { navigate(VendGuardActionType.KIOSK_DIAGNOSTICS) },
                 VendGuardActionType.OPEN_MAINTENANCE to {
                     VendGuardMaintenanceScreen.open(this, "Pemeliharaan dimulai oleh operator VendGuard.", 60)
-                    VendGuardActionResult.success("Layar pemeliharaan dibuka selama maksimal 60 detik")
+                    val opened = withTimeoutOrNull(3_000) {
+                        while (!VendGuardMaintenanceScreen.isVisible) delay(100)
+                        true
+                    }
+                    if (opened == true) VendGuardActionResult.success("Pemeliharaan aktif selama maksimal 60 detik")
+                    else VendGuardActionResult.failure("Android tidak menampilkan pemeliharaan. Periksa beranda kiosk.")
                 },
                 VendGuardActionType.REFRESH_STATUS to {
                     val value = VendGuardTelemetryCollector(this).collect()
@@ -61,8 +80,26 @@ class DemoApplication : Application() {
                 VendGuardActionType.DEVICE_OWNER_REBOOT to { rebooter.schedule(scope) },
             ),
         ).also { current ->
+            current.currentView = {
+                when {
+                    VendGuardMaintenanceScreen.isVisible -> KioskView.MAINTENANCE
+                    !mainVisible -> KioskView.BACKGROUND
+                    mutableDiagnostics.value != null -> KioskView.DIAGNOSTICS
+                    else -> currentTab
+                }
+            }
             current.start(scope)
-            connectionObserver = scope.launch { current.connection.collect { mutableStatus.value = "Agent: $it" } }
+            connectionObserver = scope.launch {
+                launch { current.storageHealth.collect { mutableStorage.value = it } }
+                current.connection.collect { state ->
+                    mutableStatus.value = when (state) {
+                        VendGuardConnectionState.ONLINE -> "Terhubung"
+                        VendGuardConnectionState.CONNECTING -> "Menghubungkan…"
+                        VendGuardConnectionState.BACKING_OFF -> "Terputus · mencoba kembali"
+                        VendGuardConnectionState.STOPPED -> "Koneksi berhenti"
+                    }
+                }
+            }
         }
     }
 
@@ -74,32 +111,21 @@ class DemoApplication : Application() {
     }
 
     fun showDiagnostics() {
-        val telemetry = VendGuardTelemetryCollector(this).collect()
-        mutableDiagnostics.value = "RAM bebas ${telemetry.memoryFreeBytes} byte · " +
-            "Penyimpanan bebas ${telemetry.storageFreeBytes} byte · " +
-            "Suhu baterai ${telemetry.batteryTemperatureC ?: "–"} °C"
+        mutableDiagnostics.value = VendGuardTelemetryCollector(this).collect()
     }
 
-    fun checkStorageHealth() {
-        scope.launch {
-            val current = agent
-            val result = if (current != null) {
-                runCatching { current.checkAndUploadStorageHealth() }
-                    .getOrElse { VendGuardStorageHealthCollector().collect() }
-            } else {
-                VendGuardStorageHealthCollector().collect()
+    fun closeDiagnostics() {
+        mutableDiagnostics.value = null
+    }
+
+    private suspend fun navigate(type: VendGuardActionType): VendGuardActionResult {
+        if (!mutableNavigationEnabled.value) return VendGuardActionResult.failure("Navigasi dinonaktifkan di kiosk")
+        if (!mainVisible && !VendGuardMaintenanceScreen.isVisible) {
+            if (type == VendGuardActionType.KIOSK_BACK || !KioskHome.resumeManaged(this) { mainVisible }) {
+                return VendGuardActionResult.failure("Kiosk belum tampil. Periksa beranda Android dan kunci layar.")
             }
-            mutableDiagnostics.value = (mutableDiagnostics.value.orEmpty() + "\n" +
-                "eMMC: A ${result.lifeTimeAUsedPercent?.let { "≈ $it% terpakai" } ?: "–"}, " +
-                "B ${result.lifeTimeBUsedPercent?.let { "≈ $it% terpakai" } ?: "–"}, " +
-                "Pre-EOL ${result.preEolInfo ?: "–"} · ${result.detail}").trim()
         }
-    }
-
-    private fun navigate(type: VendGuardActionType): VendGuardActionResult {
-        if (!mutableNavigationEnabled.value || (!mainVisible && !VendGuardMaintenanceScreen.isVisible)) {
-            return VendGuardActionResult.failure("Navigasi memerlukan layar kiosk aktif dan izin pada setup lokal")
-        }
+        if (!mutableNavigationEnabled.value) return VendGuardActionResult.failure("Navigasi dinonaktifkan di kiosk")
         if (type == VendGuardActionType.KIOSK_BACK && VendGuardMaintenanceScreen.close()) {
             return VendGuardActionResult.success("Kembali dari mode pemeliharaan")
         }
@@ -109,6 +135,7 @@ class DemoApplication : Application() {
             return VendGuardActionResult.success("Diagnostik kiosk ditampilkan")
         }
         mutableDiagnostics.value = null
+        mutableHomeRequests.value++
         return VendGuardActionResult.success("Beranda kiosk aktif")
     }
 }

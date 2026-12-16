@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./globals.css";
 import "./design-pilot.css";
+import "./fastmart.css";
+import "./operations.css";
 
 export const metadata: Metadata = {
   title: "VendGuard Admin",

@@ -1,12 +1,14 @@
 "use client";
 
-import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
+import { remoteStatus } from "@/lib/remote-status";
+
+import { type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { useScrcpy } from "@/components/useScrcpy";
 import { H264Player } from "@/components/H264Player";
 import type { ActionType, Device, DeviceAction } from "@/lib/types";
 
-type SessionStatus = { state: "PENDING" | "ACTIVE"; sequence: number; quality: number; codec?: "jpeg" | "h264"; fps?: number };
+type SessionStatus = { androidConsent?: boolean; androidControl?: boolean; pathInput?: boolean; state: "PENDING" | "ACTIVE"; sequence: number; quality: number; codec?: "jpeg" | "h264"; fps?: number };
 type ScreenQuality = 420 | 720 | 1080;
 
 const navigation = [
@@ -38,13 +40,17 @@ const actionStatus: Record<DeviceAction["status"], string> = {
   EXPIRED: "Kedaluwarsa",
 };
 
-export function ScreenSession({ device, canOperate, actionQueued, pilot = false }: {
+export function ScreenSession({ device, canOperate, actionQueued, onSharingChange, pilot = false }: {
   device: Device;
   canOperate: boolean;
   pilot?: boolean;
+  onSharingChange: (open: boolean) => void;
   actionQueued: (action: DeviceAction) => void;
 }) {
   const [sessionId, setSessionId] = useState("");
+  const [androidConsent, setAndroidConsent] = useState(false);
+  const [androidControl, setAndroidControl] = useState(false);
+  const viewOnly = androidConsent && !androidControl;
   const [image, setImage] = useState("");
   const [video, setVideo] = useState("");
   const [frameReady, setFrameReady] = useState(false);
@@ -59,9 +65,34 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
   const [screenActive, setScreenActive] = useState(false);
   const [screenRatio, setScreenRatio] = useState(9 / 16);
   const [expanded, setExpanded] = useState(false);
-  const pointerStart = useRef<{ x: number; y: number; time: number } | null>(null);
+  const [keyboardInput, setKeyboardInput] = useState(true);
+  const [textDraft, setTextDraft] = useState("");
+  const pathSupported = useRef(false);
+  const pointerStart = useRef<{ x: number; y: number; time: number; pointer: number; session: string;
+    lastMoveAt: number; points: Array<{x:number; y:number}> } | null>(null);
+  const isTier1 = !androidConsent && (device.remoteReadiness?.captureTier === "PRIVILEGED_ROOT" ||
+    device.remoteReadiness?.captureTier === "PRIVILEGED_SYSTEM");
+  const remote = remoteStatus(device);
   const scrcpy = useScrcpy(device.id, canOperate);
+  useEffect(() => {
+    onSharingChange(Boolean(sessionId || scrcpy.session));
+  }, [sessionId, scrcpy.session, onSharingChange]);
   const endpoint = "/devices/" + device.id + "/screen";
+  const sessionStorageKey = "vendguard:screen:" + device.id;
+  useEffect(() => {
+    if (!canOperate) return;
+    try {
+      const saved = sessionStorage.getItem(sessionStorageKey);
+      if (saved && /^[0-9a-f-]{36}$/.test(saved)) setSessionId(saved);
+    } catch { /* Storage is optional. */ }
+  }, [canOperate, sessionStorageKey]);
+  function rememberSession(id: string) {
+    try {
+      if (id) sessionStorage.setItem(sessionStorageKey, id);
+      else sessionStorage.removeItem(sessionStorageKey);
+    } catch { /* Storage is optional. */ }
+    setSessionId(id);
+  }
   const lastAction = device.lastAction;
   const lastLabel = [...navigation, ...appActions].find((action) => action.type === lastAction?.type)?.label;
   const actionPending = lastAction?.status === "PENDING" || lastAction?.status === "DELIVERED";
@@ -69,13 +100,14 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
   const hasNavigation = navigation.some(({ type }) => device.allowedActions.includes(type));
   const live = Boolean(scrcpy.url) || (screenActive && frameReady);
   const liveLabel = live ? "Layar langsung" : screenActive || scrcpy.session ? "Menunggu gambar" :
-    sessionId ? "Menunggu persetujuan" : "Layar belum dibagikan";
+    sessionId ? "Menunggu persetujuan" : device.online ? "Belum aktif" : "Perangkat offline";
 
   useEffect(() => {
     if (!sessionId) return;
 
     let timer = 0;
     let closed = false;
+    let polling = false;
     let previousSequence = 0;
     let previousAt = 0;
     const controller = new AbortController();
@@ -89,14 +121,22 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
     }
 
     async function poll() {
+      if (closed || polling) return;
+      polling = true;
       const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
       try {
         const status = await api<SessionStatus>(path, { signal });
         if (closed) return;
+        pathSupported.current = status.pathInput === true;
+        setAndroidConsent(status.androidConsent === true);
+        setAndroidControl(status.androidControl === true);
         if (status.state === "PENDING") {
           setScreenActive(false);
           clearImage();
-          setMessage("Menunggu persetujuan di perangkat Android.");
+          setMessage(status.androidConsent ? "Ketuk notifikasi permintaan VendGuard, lalu setujui berbagi layar di Android." :
+            isTier1 ? "Memulai remote sistem tanpa popup…" :
+            device.remoteReadiness?.captureTier === "AUTO_CONSENT" ? "Memulai sesi otomatis di perangkat…" :
+            "Menunggu persetujuan di perangkat Android.");
         } else {
           setScreenActive(true);
           setQuality(status.quality as ScreenQuality);
@@ -108,7 +148,7 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
           } else {
             setVideo("");
             setImage((current) => current || "/api/backend/api/v1" + path + "/stream");
-            setFrameReady(status.sequence > 0);
+            if (status.sequence === 0) setFrameReady(false);
           }
           setMessage(status.sequence > 0 ? "Layar sedang dibagikan." : "Sesi aktif. Menunggu gambar dari Android.");
         }
@@ -122,44 +162,71 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
         if (closed) return;
         if (error instanceof ApiError && [403, 404, 410].includes(error.status)) {
           clearImage();
-          setSessionId("");
+          rememberSession("");
           setScreenActive(false);
           setMessage("Sesi layar berakhir. Minta sesi baru jika diperlukan.");
           return;
         }
         setMessage("Koneksi sesi terganggu. Mencoba lagi…");
       }
-      if (!closed) timer = window.setTimeout(poll, 1_000);
+      finally { polling = false; }
+      if (!closed) {
+        window.clearTimeout(timer);
+        timer = window.setTimeout(poll, 1_000);
+      }
     }
 
+    function resumeVideo() {
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(timer);
+      clearImage();
+      // The ongoing poll, if any, will restore the stream URL.
+      timer = window.setTimeout(poll, 300);
+    }
+    document.addEventListener("visibilitychange", resumeVideo);
     void poll();
     return () => {
+      document.removeEventListener("visibilitychange", resumeVideo);
       closed = true;
       controller.abort();
+      pathSupported.current = false;
+      pointerStart.current = null;
       window.clearTimeout(timer);
     };
   }, [endpoint, sessionId]);
 
-  async function toggle() {
+  async function toggle(mode: "normal" | "view" | "control" = "normal") {
     setBusy(true);
     try {
       if (sessionId) {
         await api(endpoint + "/" + sessionId + "/stop", { method: "POST" });
-        setSessionId("");
+        rememberSession("");
         setScreenActive(false);
         setImage("");
         setVideo("");
         setFrameReady(false);
         setMessage("Sesi layar dihentikan.");
       } else {
-        const h264Supported = window.isSecureContext && typeof VideoDecoder !== "undefined" &&
+        const h264Supported = mode === "normal" && window.isSecureContext && typeof VideoDecoder !== "undefined" &&
           (await VideoDecoder.isConfigSupported({ codec: "avc1.42E01E", optimizeForLatency: true })).supported;
-        const session = await api<{ id: string; quality: ScreenQuality; fps: number }>(endpoint, {
-          method: "POST", body: JSON.stringify({ quality, fps: targetFps, codec: h264Supported ? "h264" : "jpeg" }),
+        const manualConsent = mode !== "normal";
+        const allowTouch = mode === "control";
+        const payload = manualConsent
+          ? { quality, fps: targetFps, codec: h264Supported ? "h264" : "jpeg", androidConsent: true, androidControl: allowTouch }
+          : { quality, fps: targetFps, codec: h264Supported ? "h264" : "jpeg" };
+        const session = await api<{ id: string; quality: ScreenQuality }>(endpoint, {
+          method: "POST",
+          body: JSON.stringify(payload),
         });
-        setSessionId(session.id);
+        setAndroidConsent(manualConsent);
+        setAndroidControl(allowTouch);
+        rememberSession(session.id);
         setQuality(session.quality);
-        setMessage("Menunggu persetujuan di perangkat Android.");
+        setMessage(manualConsent
+          ? "Ketuk notifikasi permintaan VendGuard, lalu setujui berbagi layar di Android."
+          : isTier1 ? "Memulai remote sistem tanpa popup…"
+          : device.remoteReadiness?.captureTier === "AUTO_CONSENT" ? "Memulai sesi otomatis di perangkat…"
+          : "Menunggu persetujuan di perangkat Android.");
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Permintaan gagal.");
@@ -182,28 +249,71 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
     return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : null;
   }
 
+  function sendScreenPayload(payload: Record<string, unknown>) {
+    if (!sessionId) return;
+    void api(endpoint + "/" + sessionId + "/input", { method: "POST", body: JSON.stringify(payload) })
+      .catch((error) => setMessage(error instanceof Error ? error.message : "Input layar gagal dikirim."));
+  }
+
   function beginScreenInput(event: PointerEvent<HTMLImageElement | HTMLCanvasElement>) {
-    if (!screenActive || !frameReady) return;
+    if (viewOnly || !canOperate || !sessionId || !screenActive || !frameReady || !event.isPrimary || event.button !== 0) return;
     const point = screenPoint(event);
     if (!point) return;
-    pointerStart.current = { ...point, time: Date.now() };
+    pointerStart.current = { ...point, time: Date.now(), pointer: event.pointerId, session: sessionId, lastMoveAt: 0, points: [] };
+    event.currentTarget.parentElement?.focus({preventScroll: true});
     event.currentTarget.setPointerCapture(event.pointerId);
+    if (isTier1) {
+      sendScreenPayload({ kind: "touch", action: "down", x: point.x, y: point.y });
+    }
+  }
+
+  function moveScreenInput(event: PointerEvent<HTMLImageElement | HTMLCanvasElement>) {
+    const start = pointerStart.current;
+    if (!start || event.pointerId !== start.pointer) return;
+    const point = screenPoint(event);
+    if (!point) return;
+    if (isTier1) {
+      const now = Date.now();
+      if (now - start.lastMoveAt < 35) return;
+      start.lastMoveAt = now;
+      sendScreenPayload({ kind: "touch", action: "move", x: point.x, y: point.y });
+      return;
+    }
+    if (!pathSupported.current) return;
+    const last = start.points.at(-1) ?? start;
+    if (Math.hypot(point.x - last.x, point.y - last.y) < 0.01) return;
+    if (start.points.length === 32) start.points = start.points.filter((_, i) => i % 2 === 0);
+    start.points.push(point);
   }
 
   function endScreenInput(event: PointerEvent<HTMLImageElement | HTMLCanvasElement>) {
     const start = pointerStart.current;
+    if (!start || event.pointerId !== start.pointer) return;
     pointerStart.current = null;
-    if (!start || !screenActive || !frameReady) return;
+    if (!canOperate || start.session !== sessionId || !screenActive || !frameReady) return;
     const end = screenPoint(event);
+    if (isTier1) {
+      sendScreenPayload({ kind: "touch", action: "up", x: end ? end.x : start.x, y: end ? end.y : start.y });
+      return;
+    }
     if (!end) return;
-    const moved = Math.hypot(end.x - start.x, end.y - start.y) > 0.015;
+    const moved = start.points.length > 1 || Math.hypot(end.x - start.x, end.y - start.y) > 0.015;
     const input = {
       kind: moved ? "swipe" : "tap", x: start.x, y: start.y,
       endX: end.x, endY: end.y,
+      points: moved && start.points.length ? start.points : undefined,
       durationMs: moved ? Math.max(100, Math.min(Date.now() - start.time, 1500)) : 60,
     };
-    void api(endpoint + "/" + sessionId + "/input", { method: "POST", body: JSON.stringify(input) })
-      .catch((error) => setMessage(error instanceof Error ? error.message : "Input layar gagal dikirim."));
+    sendScreenPayload(input);
+  }
+
+  function cancelScreenInput(event?: PointerEvent<HTMLImageElement | HTMLCanvasElement>) {
+    const start = pointerStart.current;
+    pointerStart.current = null;
+    if (isTier1 && start && start.session === sessionId && screenActive && frameReady) {
+      const point = (event ? screenPoint(event) : null) ?? start;
+      sendScreenPayload({ kind: "touch", action: "cancel", x: point.x, y: point.y });
+    }
   }
 
   async function sendAction(type: ActionType) {
@@ -225,7 +335,7 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
   }
 
   async function sendHardwareKey(key: typeof hardwareKeys[number]["key"]) {
-    if (!canOperate || !screenActive || !sessionId || !frameReady) return;
+    if (viewOnly || !canOperate || !screenActive || !sessionId || !frameReady) return;
     if (key === "LOCK" && !window.confirm("Kunci perangkat? Sesi layar akan berhenti saat layar terkunci.")) return;
     try {
       await api(endpoint + "/" + sessionId + "/input", {
@@ -238,9 +348,50 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
     }
   }
 
+  function handleDisplayKey(event: KeyboardEvent<HTMLElement>) {
+    if (!canOperate || !screenActive || !sessionId || !frameReady) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!keyboardInput) {
+      handleShortcut(event);
+      return;
+    }
+    const keyMap: Record<string, string> = {
+      Enter: "KEYCODE_ENTER",
+      Backspace: "KEYCODE_DEL",
+      Delete: "KEYCODE_FORWARD_DEL",
+      Tab: "KEYCODE_TAB",
+      Escape: "KEYCODE_BACK",
+      Home: "KEYCODE_HOME",
+      ArrowUp: "KEYCODE_DPAD_UP",
+      ArrowDown: "KEYCODE_DPAD_DOWN",
+      ArrowLeft: "KEYCODE_DPAD_LEFT",
+      ArrowRight: "KEYCODE_DPAD_RIGHT",
+      PageUp: "KEYCODE_PAGE_UP",
+      PageDown: "KEYCODE_PAGE_DOWN",
+    };
+    const mapped = keyMap[event.key];
+    if (mapped) {
+      event.preventDefault();
+      sendScreenPayload({ kind: "keycode", keyCode: mapped });
+      return;
+    }
+    if (event.key.length === 1 && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      sendScreenPayload({ kind: "text", text: event.key });
+    }
+  }
+
+  function submitTextDraft(event: FormEvent) {
+    event.preventDefault();
+    if (!textDraft || !canOperate || !screenActive || !sessionId || !frameReady) return;
+    sendScreenPayload({ kind: "text", text: textDraft.slice(0, 256) });
+    setTextDraft("");
+  }
+
   function handleShortcut(event: KeyboardEvent<HTMLElement>) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return;
-    const shortcut = hardwareKeys.find((item) => "shortcut" in item && item.shortcut === event.key);
+    const key = event.key === "Escape" ? "2" : event.key === "Home" ? "1" : event.key;
+    const shortcut = hardwareKeys.find((item) => "shortcut" in item && item.shortcut === key);
     if (!shortcut) return;
     event.preventDefault();
     void sendHardwareKey(shortcut.key);
@@ -248,14 +399,15 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
 
   return (
     <article className={"panel fullWidth remoteConsole" + (expanded ? " expanded" : "")}>
-      <h2>Remote kiosk</h2>
+
       {pilot && <a className="vg-remote-jump" href="#vg-remote-tools">Ke kontrol sesi</a>}
       <div className="remoteLayout">
         <div className="phoneStage">
           <div className="remotePlayerHeader">
-            {pilot ? <span className="remotePlayerTitle" role="status">
+            <strong>Layar Android</strong>
+            <span className="remotePlayerTitle" role="status">
               {live && <span className="remoteLiveDot" aria-hidden="true" />}{liveLabel}
-            </span> : <span className="remotePlayerTitle"><span className="remoteLiveDot" aria-hidden="true" />Layar nyata (Live)</span>}
+            </span>
             <button type="button" className="remoteExpandButton" onClick={() => setExpanded((value) => !value)}
               aria-pressed={expanded}>{expanded ? "Kecilkan" : "Perbesar"}</button>
           </div>
@@ -265,16 +417,18 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
                 <span className="phoneDeviceName">{device.name}</span>
                 <span>{scrcpy.url ? "SCRCPY" : sessionId && frameReady ? `${activeCodec.toUpperCase()} · ${quality}p · ${fps} / ${targetFps} FPS` : device.online ? "ONLINE" : "OFFLINE"}</span>
               </div>
-              <div className="phoneDisplay" aria-label="Layar perangkat">
+              <div className="phoneDisplay" role="group" aria-label="Layar perangkat"
+              tabIndex={!viewOnly && canOperate && screenActive && frameReady ? 0 : -1} onKeyDown={viewOnly ? undefined : handleDisplayKey}>
                 {scrcpy.url ? (
                   <iframe className="scrcpyFrame" src={scrcpy.url} title="Kontrol langsung Android melalui scrcpy" />
                 ) : sessionId && video ? (
-                  <H264Player src={video}
+                  <><H264Player src={video} targetFps={targetFps}
                     onReady={(width, height) => { setScreenRatio(width / height); setFrameReady(true); }}
                     onFps={setFps}
                     onError={(reason) => { setFrameReady(false); setVideo(""); setMessage(reason); }}
-                    onPointerDown={beginScreenInput} onPointerUp={endScreenInput}
-                    onPointerCancel={() => { pointerStart.current = null; }} />
+                    onPointerDown={beginScreenInput} onPointerMove={moveScreenInput} onPointerUp={endScreenInput}
+                    onPointerCancel={() => cancelScreenInput()} />
+                  {!frameReady && <span className="remoteFrameNotice" role="status">Menunggu gambar dari perangkat</span>}</>
                 ) : sessionId && image ? (
                   // eslint-disable-next-line @next/next/no-img-element -- Frame is an authenticated, short-lived blob.
                   <img className="screenFrame" src={image} alt="Tampilan langsung layar perangkat"
@@ -286,23 +440,26 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
                       setFrameReady(false);
                       setImage("");
                       setMessage("Aliran gambar terputus. Menyambung ulang…");
-                    }} onPointerDown={beginScreenInput} onPointerUp={endScreenInput}
-                    onPointerCancel={() => { pointerStart.current = null; }} />
+                    }} onPointerDown={beginScreenInput} onPointerMove={moveScreenInput} onPointerUp={endScreenInput}
+                    onPointerCancel={cancelScreenInput} />
                 ) : (
                   <div className="phonePlaceholder">
                     <span className="phoneDisplayIcon" aria-hidden="true" />
                     <strong>{scrcpy.session ? "Menyambung scrcpy" : sessionId ? "Menunggu layar" : "Layar belum dibagikan"}</strong>
                     <small>{device.name}</small>
+                    {device.online && device.remoteReadiness?.hostView && !sessionId && !scrcpy.session &&
+                      <small>Aplikasi · {remote.host}</small>}
                   </div>
                 )}
               </div>
             </div>
           </div>
-          <p className="remotePlayerHint">Klik atau geser langsung di gambar untuk mengontrol perangkat.</p>
+          {live && viewOnly && <p className="remotePlayerHint">Mode lihat saja (persetujuan Android).</p>}
+          {live && canOperate && !viewOnly && <p className="remotePlayerHint">{isTier1 ? "Klik, drag real-time, dan ketik langsung saat bingkai fokus." : keyboardInput ? "Klik atau geser. Fokus layar untuk mengetik, Esc (Back), dan Home." : "Klik atau geser. Gerakan dikirim saat dilepas. Fokus layar untuk Home, Esc atau 3 (Recent)."}</p>}
           <nav className="phoneControls" aria-label="Tombol perangkat" onKeyDown={handleShortcut}>
             {hardwareKeys.map(({ key, label, icon, ...item }) => (
               <button key={key} type="button" title={label} aria-keyshortcuts={"shortcut" in item ? item.shortcut : undefined}
-                disabled={!canOperate || !screenActive || !frameReady}
+                disabled={viewOnly || !canOperate || !screenActive || !frameReady}
                 onClick={() => void sendHardwareKey(key)}>
                 <span className="phoneControlIcon" aria-hidden="true">{icon}</span>
                 <span>{label}</span>
@@ -316,50 +473,16 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
           </nav>
         </div>
         <div className="remoteTools" id={pilot ? "vg-remote-tools" : undefined} tabIndex={pilot ? -1 : undefined}>
-          {scrcpy.configured && canOperate && (
-            <section aria-labelledby="remote-scrcpy">
-              <h3 id="remote-scrcpy">Kontrol langsung</h3>
-              <p>Sesi scrcpy memakai koneksi ADB yang sudah diotorisasi. Klik di bingkai untuk mengirim input mouse atau keyboard.</p>
-              <button type="button" className={scrcpy.session ? "secondaryButton" : "primaryButton"}
-                disabled={scrcpy.busy || busy || Boolean(sessionId)} onClick={() => void scrcpy.toggle()}>
-                {scrcpy.session ? "Hentikan kontrol" : "Mulai kontrol scrcpy"}
-              </button>
-              {scrcpy.message && <p className="remoteFeedback" role="status">{scrcpy.message}</p>}
-            </section>
-          )}
-          <section aria-labelledby="remote-display">
-            <h3 id="remote-display">Layar langsung</h3>
-            {canOperate ? (
-              <>
-                <label className="remoteQualityLabel" htmlFor="screen-quality">Kualitas gambar
-                  <select id="screen-quality" value={quality} disabled={Boolean(sessionId) || busy}
-                    onChange={(event) => setQuality(Number(event.target.value) as ScreenQuality)}>
-                    <option value={420}>420p · hemat data</option>
-                    <option value={720}>720p · seimbang</option>
-                    <option value={1080}>1080p · detail tinggi</option>
-                  </select>
-                </label>
-                <small className="remoteQualityHint">Pilih sebelum meminta sesi. Kualitas tinggi memerlukan jaringan dan perangkat lebih cepat.</small>
-                <label className="remoteQualityLabel" htmlFor="screen-fps">Target FPS
-                  <select id="screen-fps" value={targetFps} disabled={Boolean(sessionId) || busy}
-                    onChange={(event) => setTargetFps(Number(event.target.value) as 30 | 60)}>
-                    <option value={30}>30 FPS · lebih stabil</option>
-                    <option value={60}>60 FPS · perangkat cepat</option>
-                  </select>
-                </label>
-                <p>Setujui dialog layar Android. Untuk klik dan geser, aktifkan Kendali sentuh VendGuard sekali di Pengaturan Aksesibilitas perangkat.</p>
-                <button type="button" className={sessionId ? "secondaryButton" : "primaryButton"}
-                  disabled={busy || scrcpy.busy || Boolean(scrcpy.session) || (!sessionId && !device.online)} onClick={() => void toggle()}>
-                  {sessionId ? "Hentikan sesi layar" : "Minta sesi layar"}
-                </button>
-              </>
-            ) : <p>Akses layar dan aksi tersedia untuk operator dan admin.</p>}
-            {message && <p className="remoteFeedback" role="status">{message}</p>}
-          </section>
           <section aria-labelledby="remote-actions">
-            <h3 id="remote-actions">Aksi aplikasi</h3>
+            <h3 id="remote-actions">Aksi tanpa video</h3>
+            {device.online && device.remoteReadiness?.hostView && <p aria-live="polite">Tampilan terakhir · <strong>{remote.host}</strong></p>}
             {hasNavigation
-              ? <p>Tombol Home, Back, dan Recent di bawah gambar mengontrol perangkat selama sesi layar aktif. Navigasi aplikasi berikut tetap dapat dipakai tanpa sesi layar.</p>
+              ? <p>{device.remoteReadiness?.hostView === "BACKGROUND" ?
+                device.remoteReadiness.deviceOwner && device.remoteReadiness.homeSelected ?
+                  device.remoteReadiness.deviceLocked ? "Android terkunci. Buka kunci di perangkat terlebih dahulu." :
+                  "Pilih Beranda aplikasi untuk menampilkan kiosk terkelola. Android 8.1+ juga dapat mencoba menyalakan layar." :
+                  "Aplikasi berada di latar belakang. Periksa pengaturan beranda Android saat setup." :
+                "Kontrol di sini hanya berlaku untuk aplikasi kiosk."}</p>
               : <p>Aktifkan navigasi aplikasi dari Android saat provisioning. Tombol perangkat di bawah gambar memerlukan sesi layar dan layanan aksesibilitas aktif.</p>}
             <div className="remoteActionButtons">
               {navigation.filter(({ type }) => device.allowedActions.includes(type)).map(({ type, label }) => (
@@ -372,6 +495,68 @@ export function ScreenSession({ device, canOperate, actionQueued, pilot = false 
               ))}
             </div>
             {actionError && <p className="errorText" role="alert">{actionError}</p>}
+          </section>
+          {scrcpy.configured && canOperate && (
+            <section aria-labelledby="remote-scrcpy">
+              <h3 id="remote-scrcpy">Kontrol langsung</h3>
+              <p>Sesi scrcpy memakai koneksi ADB yang sudah diotorisasi. Klik di bingkai untuk mengirim input mouse atau keyboard.</p>
+              <button type="button" className={scrcpy.session ? "secondaryButton" : "primaryButton"}
+                disabled={scrcpy.busy || busy || Boolean(sessionId)} onClick={() => void scrcpy.toggle()}>
+                {scrcpy.session ? "Hentikan kontrol" : "Mulai kontrol scrcpy"}
+              </button>
+              {scrcpy.message && <p className="remoteFeedback" role="status">{scrcpy.message}</p>}
+            </section>
+          )}
+          <section aria-labelledby="remote-display">
+            <h3 id="remote-display">Pengaturan sesi</h3>
+            {canOperate ? (
+              <>
+                <label className="remoteQualityLabel" htmlFor="screen-quality">Kualitas gambar
+                  <select id="screen-quality" value={quality} disabled={Boolean(sessionId) || busy}
+                    onChange={(event) => setQuality(Number(event.target.value) as ScreenQuality)}>
+                    <option value={420}>420p · hemat data</option>
+                    <option value={720}>720p · seimbang</option>
+                    <option value={1080}>1080p · detail tinggi</option>
+                  </select>
+                </label>
+                <small className="remoteQualityHint">Pilih kualitas dan FPS sebelum memulai sesi H.264.</small>
+                <label className="remoteQualityLabel" htmlFor="screen-fps">Target FPS
+                  <select id="screen-fps" value={targetFps} disabled={Boolean(sessionId) || busy}
+                    onChange={(event) => setTargetFps(Number(event.target.value) as 30 | 60)}>
+                    <option value={30}>30 FPS · lebih stabil</option>
+                    <option value={60}>60 FPS · perangkat cepat</option>
+                  </select>
+                </label>
+                <p>{sessionId ? live ? "Layar aktif." :
+                  screenActive ? "Sesi terhubung. Browser masih menunggu gambar." : "Permintaan layar dikirim." :
+                  "Aktifkan Kendali Sentuh VendGuard untuk klik dan geser. Setujui berbagi layar di Android."}</p>
+                <button type="button" className={sessionId ? "dangerButton" : "primaryButton"}
+                  disabled={busy || scrcpy.busy || Boolean(scrcpy.session) || (!sessionId && !device.online)} onClick={() => void toggle()}>
+                  {sessionId ? "Hentikan sesi layar" : "Minta sesi layar"}
+                </button>
+                {!sessionId && <button type="button" className="secondaryButton"
+                  disabled={busy || scrcpy.busy || Boolean(scrcpy.session) || !device.online}
+                  onClick={() => void toggle("view")}>Lihat layar dengan persetujuan Android (JPEG)</button>}
+                {!sessionId && <button type="button" className="secondaryButton"
+                  disabled={busy || scrcpy.busy || Boolean(scrcpy.session) || !device.online}
+                  onClick={() => void toggle("control")}>Klik dan geser dengan persetujuan Android (JPEG)</button>}
+                {viewOnly && live && <p>Mode lihat saja. Hentikan sesi, lalu pilih Klik dan geser untuk kendali.</p>}
+                {live && !viewOnly && (
+                  <div className="stackForm" style={{ marginTop: "0.75rem" }}>
+                    <button type="button" className="secondaryButton" onClick={() => setKeyboardInput((v) => !v)}>
+                      {keyboardInput ? "Mode keyboard: Aktif (klik layar untuk ketik)" : "Mode keyboard: Pintasan 1/2/3"}
+                    </button>
+                    <form onSubmit={submitTextDraft} style={{ display: "flex", gap: "0.5rem" }}>
+                      <input value={textDraft} onChange={(event) => setTextDraft(event.target.value)}
+                        placeholder="Kirim teks ke kolom fokus" maxLength={256}
+                        onKeyDown={(event) => event.stopPropagation()} />
+                      <button type="submit" className="secondaryButton" disabled={!textDraft}>Kirim</button>
+                    </form>
+                  </div>
+                )}
+              </>
+            ) : <p>Akses layar dan aksi tersedia untuk operator dan admin.</p>}
+            {message && <p className="remoteFeedback" role="status">{message}</p>}
           </section>
           <section aria-labelledby="remote-last-action">
             <h3 id="remote-last-action">Aksi terakhir</h3>

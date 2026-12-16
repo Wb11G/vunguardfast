@@ -1,5 +1,7 @@
 "use client";
 
+import { remoteStatus, uptime } from "@/lib/remote-status";
+
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -18,11 +20,16 @@ export default function DevicePage() {
   const { id } = useParams<{ id: string }>();
   const { user, loading } = useSession();
   const { active } = useDesignPilot();
+  const [section, setSection] = useState("overview");
   const [device, setDevice] = useState<Device | null>(null);
+  const [sharing, setSharing] = useState(false);
   const [message, setMessage] = useState("");
   const [recoveryCode, setRecoveryCode] = useState<RecoveryCode | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const requestSequence = useRef(0);
+  useEffect(() => {
+    if (window.location.hash === "#telemetri") setSection("metrics");
+  }, [id]);
   const load = useCallback(async () => {
     const sequence = ++requestSequence.current;
     try {
@@ -75,16 +82,27 @@ export default function DevicePage() {
   if (loading || !user) return <div className="centerMessage">Memuat perangkat…</div>;
   if (!device || device.id !== id) return <AdminShell user={user}><div className="centerMessage">{message || "Memuat…"}</div></AdminShell>;
   const metric = device.telemetry;
+  const readiness = device.remoteReadiness;
+  const remote = remoteStatus(device);
   const canOperate = user.role !== "VIEWER";
   return (
     <AdminShell user={user}>
       <Link className="backLink" href={active ? pilotHref("/") : "/"}>← Kembali ke armada</Link>
       <header className="pageHeader deviceHeader">
-        <div><span className={device.online ? "status online" : "status offline"}>{device.online ? "Online" : "Offline"}</span><h1>{device.name}</h1><p>{device.storeName} · {device.locationName}</p></div>
+        <div><h1>{device.name}</h1><p>{device.locationId ? device.storeName + " · " + device.locationName :
+          <>Belum ditempatkan {user.role === "ADMIN" && !device.recoveryPending && <Link className="textLink" href={"/setup#unit-" + device.id}>Tentukan lokasi</Link>}</>}</p></div>
+        <span className={device.online ? "status online" : "status offline"}>{device.online ? "Online" : "Offline"}</span>
+        <span className="beat">Heartbeat {relativeTime(device.lastSeen)}</span>
         <button className="secondaryButton" onClick={load}>Segarkan</button>
       </header>
+      <nav className="deviceSections" aria-label="Bagian perangkat">
+        {[["overview","Ringkasan"],["remote","Remote layar"],["metrics","Telemetri"]].map(([key,label]) =>
+          <button key={key} aria-pressed={section === key} onClick={() => setSection(key)}>
+            {label}{key === "remote" && sharing ? " • Sesi terbuka" : ""}
+          </button>)}
+      </nav>
       {message && <p className="infoBanner">{message}</p>}
-      {user.role === "ADMIN" && !device.online && (
+      {section === "overview" && user.role === "ADMIN" && !device.online && (
         <section className="panel">
           <h2>Pemulihan setelah aplikasi dihapus</h2>
           <p>Perangkat tetap tercatat sebagai offline. Buat kode sekali pakai untuk mendaftarkan instalasi baru dengan identitas mesin yang sama.</p>
@@ -94,14 +112,37 @@ export default function DevicePage() {
         </section>
       )}
       <section className="detailGrid">
-        <ScreenSession key={id} device={device} canOperate={canOperate} actionQueued={actionQueued} pilot={active} />
-        <article className="panel fullWidth">
+        <div className="fullWidth" hidden={section !== "remote"}>
+          <ScreenSession key={id} onSharingChange={setSharing} device={device} canOperate={canOperate} actionQueued={actionQueued} pilot={active} />
+        </div>
+        {section === "overview" && <>
+        <article className="panel">
+          <h2>Kesiapan setelah boot</h2>
+          <p>{remote.screen}</p>
+          {readiness && <>
+            <p>Data terakhir {relativeTime(device.lastSeen)}</p>
+            <dl className="facts">
+              <div><dt>Aplikasi</dt><dd>{remote.host}</dd></div>
+              <div><dt>Waktu sejak boot</dt><dd>{uptime(readiness.uptimeSeconds)}</dd></div>
+              <div><dt>Beranda Android</dt><dd>{readiness.homeSelected == null ? "Belum diketahui" : readiness.homeSelected ? "Kiosk ini" : "Aplikasi lain"}</dd></div>
+              <div><dt>Pengelolaan</dt><dd>{readiness.deviceOwner ? "Device Owner" : "Standar"} · API {readiness.apiLevel}</dd></div>
+              <div><dt>Akses root</dt><dd>{readiness.hasRoot ? "Aktif" : "Belum diketahui"}</dd></div>
+              <div><dt>Jalur layar</dt><dd>{remote.tier}</dd></div>
+              <div><dt>Pemantau</dt><dd>{remote.monitor}</dd></div>
+              <div><dt>Notifikasi permintaan</dt><dd>{!readiness.notificationsEnabled || readiness.requestNotifications === false ? "Diblokir" : readiness.requestNotifications ? "Aktif" : "Kanal belum diperiksa"}</dd></div>
+              <div><dt>Kendali sentuh</dt><dd>{remote.touch}</dd></div>
+              <div><dt>Pengecualian baterai</dt><dd>{readiness.batteryExempt ? "Aktif" : "Tidak aktif"}</dd></div>
+            </dl>
+          </>}
+          {canOperate && <button type="button" className="secondaryButton" onClick={() => setSection("remote")}>Buka aksi dan layar</button>}
+        </article>
+        <article className="panel">
           <h2>Kondisi perangkat</h2>
           <MetricBar label="RAM bebas" value={metric?.memoryFreeBytes} total={metric?.memoryTotalBytes} />
-          <MetricBar label="Storage bebas" value={metric?.storageFreeBytes} total={metric?.storageTotalBytes} />
+          <MetricBar label="Penyimpanan bebas" value={metric?.storageFreeBytes} total={metric?.storageTotalBytes} />
           <dl className="facts">
             <div><dt>RAM bebas</dt><dd>{formatBytes(metric?.memoryFreeBytes)}</dd></div>
-            <div><dt>Storage bebas</dt><dd>{formatBytes(metric?.storageFreeBytes)}</dd></div>
+            <div><dt>Penyimpanan bebas</dt><dd>{formatBytes(metric?.storageFreeBytes)}</dd></div>
             <div><dt>Baterai</dt><dd>{metric?.batteryLevelPercent ?? "–"}{metric?.batteryLevelPercent !== undefined && "%"}</dd></div>
             <div><dt>Suhu baterai</dt><dd>{metric?.batteryTemperatureC?.toFixed(1) ?? "–"}{metric?.batteryTemperatureC !== undefined && "°C"}</dd></div>
             <div><dt>Heartbeat</dt><dd>{relativeTime(device.lastSeen)}</dd></div>
@@ -110,8 +151,11 @@ export default function DevicePage() {
             <div><dt>SDK</dt><dd>{device.sdkVersion || "–"}</dd></div>
           </dl>
         </article>
+        </>}
+        {section === "metrics" && <>
         <article className="panel">
           <h2>Kesehatan eMMC</h2>
+          <Link className="textLink" href="/storage">Penyimpanan seluruh armada</Link>
           <dl className="facts">
             <div><dt>Life time A (kisaran)</dt><dd>{device.storageDiagnostic?.lifeTimeAUsedPercent === undefined ? "–" : `≈ ${device.storageDiagnostic.lifeTimeAUsedPercent}% terpakai`}</dd></div>
             <div><dt>Life time B (kisaran)</dt><dd>{device.storageDiagnostic?.lifeTimeBUsedPercent === undefined ? "–" : `≈ ${device.storageDiagnostic.lifeTimeBUsedPercent}% terpakai`}</dd></div>
@@ -133,9 +177,9 @@ export default function DevicePage() {
         </article>
         <article className="panel">
           <h2>Kamera mesin</h2>
-          <p>Belum ditemukan sumber video kamera mesin pada source FASTMART yang diperiksa. Kamera yang ada dipakai untuk pemindaian barcode.</p>
-          <p>Remote layar Android tetap tersedia di panel Remote. Video bagian dalam mesin memerlukan kamera IP/USB yang kompatibel dan endpoint streaming.</p>
+          <p>Video kamera belum tersedia. Untuk melihat tampilan Android, buka Remote layar.</p>
         </article>
+        </>}
       </section>
     </AdminShell>
   );

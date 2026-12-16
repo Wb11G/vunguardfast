@@ -11,7 +11,7 @@ import com.vendguard.sdk.model.EnrollmentResponse
 import com.vendguard.sdk.model.VendGuardActionType
 import com.vendguard.sdk.model.VendGuardProfile
 import com.vendguard.sdk.model.VendGuardRegistration
-import com.vendguard.sdk.screen.ScreenShareService
+import com.vendguard.sdk.screen.ScreenShareConsent
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -38,6 +38,7 @@ class VendGuardEnrollment(
             require(it.baseUrl == config.normalizedBaseUrl) { "Instalasi sudah terdaftar pada server lain" }
             return it
         }
+        check(!store.hasSavedRegistration()) { "Registrasi tersimpan belum bisa dibaca. Coba lagi setelah perangkat siap." }
         require(enrollmentCode.isNotBlank()) { "Kode enrollment wajib diisi" }
         require(allowedActions.isNotEmpty()) { "Minimal satu aksi host wajib didaftarkan" }
         val body = EnrollmentRequest(
@@ -70,11 +71,11 @@ class VendGuardEnrollment(
     suspend fun updateBaseUrl(): VendGuardRegistration {
         val current = checkNotNull(store.load()) { "Daftarkan perangkat terlebih dahulu." }
         if (current.baseUrl == config.normalizedBaseUrl) return current
-        check(!ScreenShareService.running) { "Hentikan sesi layar sebelum mengganti Base URL." }
+        check(!ScreenShareConsent.sharingActive) { "Hentikan sesi layar sebelum mengganti Base URL." }
 
         verifyDeviceBaseUrl(config.normalizedBaseUrl, current.deviceId, current.deviceToken)
 
-        check(!ScreenShareService.running) { "Hentikan sesi layar sebelum mengganti Base URL." }
+        check(!ScreenShareConsent.sharingActive) { "Hentikan sesi layar sebelum mengganti Base URL." }
         val latest = store.load()
         check(latest != null && latest.deviceId == current.deviceId &&
             latest.deviceToken == current.deviceToken && latest.baseUrl == current.baseUrl) {

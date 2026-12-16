@@ -2,6 +2,8 @@
 
 VendGuard 2.0 mengelola aplikasi kiosk dan vending pada Android 7.0 atau lebih baru. Sistem menggunakan backend Go, admin Next.js, PostgreSQL, dan SDK Kotlin Android dengan demo XML dan Compose. Docker Compose tersedia untuk setup lokal/cloud; untuk menjalankan seluruh stack langsung di Andronix tanpa Docker, ikuti [panduan Andronix](docs/ANDRONIX.md). Lihat [panduan konfigurasi lengkap](docs/CONFIGURATION.md) untuk setup Windows, LAN, cloud HTTPS, atau pindah dari backend lama.
 
+Tampilan Fastmart aktif secara bawaan di admin web dan kedua aplikasi Android. Lihat [hasil audit dan screenshot](docs/AUDIT-UI-FASTMART.md) serta [konfigurasi URL saat build](docs/CONFIGURATION.md#3-hubungkan-android).
+
 ## Jalur cepat menurut platform
 
 | Platform | Jalur menjalankan server | Panduan |
@@ -103,12 +105,11 @@ Untuk build tanpa Docker:
 
 4. Buka `http://localhost:3000`. Pada database baru, gunakan kredensial bootstrap. Pada database yang sudah punya admin aktif, login dengan akun yang tersimpan di database.
 
-5. Di admin:
+5. Pilih alur pendaftaran di web admin.
 
-   - buat toko;
-   - buat lokasi di dalam toko;
-   - buat kode enrollment dengan waktu kedaluwarsa dan batas pemakaian;
-   - salin kode saat ditampilkan karena nilai mentah tidak disimpan backend.
+   - **Setup awal** untuk mesin tanpa toko dan lokasi. Buat kode sekali pakai, daftarkan perangkat di Android lalu tentukan lokasi saat pemasangan. Mesin tampil sebagai **Belum ditempatkan** hingga lokasi dipilih.
+   - **Toko & lokasi** untuk mesin yang sudah memiliki tujuan. Buat toko, lokasi, lalu kode enrollment dengan masa berlaku dan batas pemakaian.
+   - Salin kode saat ditampilkan. Untuk memeriksa kapasitas dan laporan eMMC seluruh mesin, buka **Penyimpanan**. Lihat [panduan setup awal dan kesehatan penyimpanan](docs/SETUP-AWAL-PENYIMPANAN.md).
 
 6. Untuk menghentikan stack:
 
@@ -119,6 +120,8 @@ Untuk build tanpa Docker:
 Jangan menambahkan opsi volume removal saat data PostgreSQL masih diperlukan.
 
 ## Build Android
+
+Masukkan URL dasar server milik organisasi saat build. Dari folder `android` gunakan misalnya `.\gradlew.bat "-PvendguardBaseUrl=https://kiosk.example.com" :demo-compose:assembleDebug :demo-xml:assembleDebug` setelah mengganti domain contoh. Pengaturan ini berlaku untuk kedua demo standar. Layar pendaftaran hanya meminta nama mesin dan kode.
 
 Di Windows:
 

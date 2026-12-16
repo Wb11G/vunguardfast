@@ -2,7 +2,12 @@ plugins {
     id("com.android.application")
 }
 
+val serverUrl = providers.gradleProperty("vendguardBaseUrl").orElse("https://impromptu-resilient-army.ngrok-free.dev/").get()
+require(serverUrl.none { it.isISOControl() }) { "vendguardBaseUrl must be a single URL" }
+val serverLiteral = "\"" + serverUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
+    buildFeatures { buildConfig = true }
     namespace = "com.vendguard.demo.xml"
     compileSdk = 36
 
@@ -12,6 +17,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "2.0.0"
+        buildConfigField("String", "VG_BASE_URL", serverLiteral)
     }
 
     buildTypes {

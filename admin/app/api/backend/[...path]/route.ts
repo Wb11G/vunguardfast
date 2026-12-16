@@ -4,7 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 type Context = { params: Promise<{ path: string[] }> };
 const allowed = {
   GET: /^api\/v1\/(?:me|users|stores|locations|audit|devices(?:\/[a-f0-9-]{36}(?:\/screen\/[a-f0-9-]{36}(?:\/(?:frame|stream|h264))?|\/scrcpy(?:\/[a-f0-9-]{36})?)?)?)$/,
-  POST: /^api\/v1\/(?:users|stores|locations|enrollment-codes|devices\/[a-f0-9-]{36}\/(?:actions|(?:screen|scrcpy)(?:\/[a-f0-9-]{36}\/(?:stop|input))?))$/,
+  POST: /^api\/v1\/(?:users|stores|locations|enrollment-codes|devices\/[a-f0-9-]{36}\/(?:actions|recovery-code|location|(?:screen|scrcpy)(?:\/[a-f0-9-]{36}\/(?:stop|input))?))$/,
 };
 
 async function forward(request: NextRequest, context: Context) {

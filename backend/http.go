@@ -117,6 +117,7 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("POST /api/v1/device/screen/{session}/frame", endpoint(screen.upload))
 	m.HandleFunc("POST /api/v1/device/screen/{session}/h264", endpoint(screen.uploadVideo))
 	m.HandleFunc("GET /api/v1/device/screen/{session}/input", endpoint(screen.nextInput))
+	m.HandleFunc("GET /api/v1/device/screen/{session}/input/stream", endpoint(screen.streamInput))
 	m.HandleFunc("POST /api/v1/device/screen/{session}/stop", endpoint(screen.stopDevice))
 	admin := func(pattern string, role int, h adminHandler) {
 		m.HandleFunc(pattern, endpoint(func(w http.ResponseWriter, r *http.Request) error {
@@ -140,7 +141,10 @@ func (s *server) routes() http.Handler {
 	admin("POST /api/v1/enrollment-codes", 3, s.createEnrollment)
 	admin("GET /api/v1/devices", 1, s.devices)
 	admin("GET /api/v1/devices/{id}", 1, s.deviceDetail)
-	admin("POST /api/v1/devices/{id}/recovery-code", 3, s.createRecoveryCode)
+	admin("POST /api/v1/devices/{id}/location", 3, s.assignLocation)
+	admin("POST /api/v1/devices/{id}/recovery-code", 3, func(w http.ResponseWriter, r *http.Request, actor user) error {
+		return s.createRecoveryCode(w, r, actor, screen.endDeviceSession)
+	})
 	admin("POST /api/v1/devices/{id}/actions", 2, s.createAction)
 	admin("POST /api/v1/devices/{id}/screen", 2, screen.request)
 	admin("GET /api/v1/devices/{id}/screen/{session}", 2, screen.status)

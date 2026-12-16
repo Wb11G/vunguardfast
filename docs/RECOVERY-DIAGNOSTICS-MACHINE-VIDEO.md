@@ -7,6 +7,7 @@
 - Pasang/buka ulang VendGuard, masukkan kode tersebut dan nama mesin. Server memakai ulang ID perangkat dan lokasinya, merotasi token, lalu kode hanya bisa dipakai sekali.
 - Kode lama yang belum dipakai dicabut ketika admin membuat kode pengganti. Perangkat offline tidak dihapus otomatis supaya riwayat dan audit tidak hilang.
 - Endpoint: `POST /api/v1/devices/{id}/recovery-code` (ADMIN) dan endpoint enrollment yang sudah ada.
+- Pembuatan kode mengakhiri sesi MediaProjection melalui relay VendGuard, membatalkan aksi yang masih tertunda, dan memblokir autentikasi token lama sebelum kode dipakai.
 
 ## 2. Kesehatan eMMC
 

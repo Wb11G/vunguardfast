@@ -1,0 +1,89 @@
+.vg-live-pilot .sidebar nav a { padding-inline: 10px; gap: 10px; }
+.vg-live-pilot .sidebar nav svg { flex: none; }
+.textLink, .machineName { color: var(--brand); font-weight: 650; }
+.textLink { text-decoration: underline; text-underline-offset: 3px; }
+.machineName { font-size: 16px; }
+.machineName:hover { text-decoration: underline; }
+.pendingSite { color: var(--muted); }
+.setupNotice, .opsHeader, .codeFields, .placeFields, .setupResult > div {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
+}
+.setupNotice, .opsHeader { justify-content: space-between; }
+.setupNotice { margin-bottom: 18px; padding: 13px 16px; border-radius: 8px; background: var(--rail); }
+.opsHeader { color: var(--muted); font-size: 14px; }
+.opsHeader h2 { color: var(--ink); }
+.opsHeader h2 span { color: var(--muted); }
+.opsHeader input, .placementList input { width: min(100%, 370px); }
+.opsEmpty { text-align: center; padding: 40px 16px; color: var(--muted); background: var(--rail); border-radius: 8px; }
+.vg-live-pilot :is(.opsHeader, .placementList, .codeFields, .placeFields) :is(input, select) {
+  background: var(--paper); color: var(--ink); border-color: var(--field); min-width: 0; max-width: 100%;
+}
+.vg-live-pilot :is(.opsHeader, .placementList) input::placeholder { color: var(--muted); }
+.vg-live-pilot .panel.setupCode, .placement {
+  display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); align-items: center; gap: 16px 32px;
+}
+.vg-live-pilot .panel.setupCode { padding: 24px; border-color: #c4cce8; background: var(--rail); margin: 0 0 24px; }
+.vg-live-pilot :is(.setupCode, .placementList) h2 { margin: 0; }
+.setupCode p, .placementList > p { line-height: 1.55; color: var(--muted); margin: 9px 0 0; }
+.setupCode > p, .placement > p[role] { grid-column: 1 / -1; }
+.codeFields, .placeFields { align-items: end; justify-content: end; min-width: 0; }
+.codeFields label, .placeFields label { display: grid; gap: 6px; min-width: 0; font-weight: 600; font-size: 14px; flex: 1 0 150px; max-width: 100%; }
+.codeFields label { max-width: min(190px,100%); }
+.codeFields select, .placeFields select { font-weight: 400; }
+.setupResult { display: grid; gap: 10px; padding: 16px; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
+.setupResult code { font-size: 16px; overflow-wrap: anywhere; user-select: all; }
+.setupResult small, .placement small, .storageRow small { color: var(--muted); display: block; margin-top: 5px; font-size: 13px; }
+.placementList > .textLink { display: inline-block; margin: 10px 0; }
+.placementList input { display: block; margin: 12px 0 18px; }
+.placement { padding-block: 18px; border-top: 1px solid var(--line); scroll-margin-top: 12px; }
+.placement:target { background: var(--rail); box-shadow: 0 0 0 8px var(--rail); }
+.healthFilters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.healthFilters button {
+  color: var(--ink); background: var(--paper); border: 1px solid var(--line); padding: 8px 13px;
+  min-height: 44px; cursor: pointer; border-radius: 8px; font-size: 14px; font-weight: 550;
+}
+.healthFilters button:hover { background: var(--rail); }
+.healthFilters strong { margin-left: 5px; font-variant-numeric: tabular-nums; }
+.healthFilters button[aria-pressed="true"] { background: var(--vg-primary); color: var(--vg-on-primary); border-color: transparent; }
+.healthGuide { color: var(--muted); font-size: 14px; margin-block: 6px 14px; }
+.healthGuide summary { width: fit-content; color: var(--brand); padding-block: 12px; font-weight: 600; cursor: pointer; }
+.healthGuide summary:focus-visible { outline: 3px solid var(--vg-focus); }
+.healthGuide p { margin: 0 0 10px; max-width: 88ch; line-height: 1.55; }
+.storageHead, .storageRow {
+  display: grid; grid-template-columns: minmax(0,1.45fr) minmax(0,1.32fr) minmax(0,1fr) minmax(0,.85fr) minmax(0,1.12fr);
+  align-items: center; gap: 18px; padding: 17px 14px; border-bottom: 1px solid var(--line); font-size: 14px;
+}
+.storageHead { background: var(--rail); font-weight: 650; font-size: 13px; color: var(--muted); border-radius: 8px 8px 0 0; }
+.storageRow { font-variant-numeric: tabular-nums; }
+.storageRow .track { margin-top: 8px; max-width: 185px; }
+.track span.low { background: #a54d05; }
+.storageTime .textLink { display: block; margin-top: 6px; }
+.healthLabel { display: inline-block; padding: 4px 8px; font-weight: 650; font-size: 13px; border-radius: 6px; }
+.healthLabel.normal { color: #066635; background: #e1f7ea; }
+.healthLabel.warning { color: #844004; background: #fff0d6; }
+.healthLabel.critical { color: #971721; background: #ffebed; }
+.healthLabel.neutral { color: var(--muted); background: var(--rail); }
+.cellLabel { display: none; }
+@media (max-width: 1100px) {
+  .storageRow, .storageHead { gap: 12px; padding-inline: 8px; }
+}
+@media (max-width: 1000px) {
+  .vg-live-pilot .sidebar nav a { padding-inline: 8px; gap: 6px; }
+}
+@media (max-width: 830px) {
+  .storageHead { display: none; }
+  .storageRow { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding: 18px 0; align-items: start; }
+  .storageSite { grid-column: 1 / -1; }
+  .storageRow:first-of-type { border-top: 1px solid var(--line); }
+  .cellLabel { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 5px; }
+  .vg-live-pilot .panel.setupCode, .placement { grid-template-columns: minmax(0,1fr); }
+  .codeFields, .placeFields { justify-content: start; }
+}
+@media (max-width: 580px) {
+  .vg-live-pilot .panel.setupCode { padding: 17px; }
+  .codeFields label, .placeFields label, .codeFields button, .placeFields button { flex: 1 1 100%; max-width: 100%; }
+  .healthFilters { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .healthFilters button { font-size: 13px; padding: 8px; }
+  .storageRow { column-gap: 12px; }
+  .vg-live-pilot :is(.opsHeader, .placementList, .codeFields, .placeFields) :is(input, select) { font-size: 16px; }
+}

@@ -69,13 +69,25 @@ Tes di atas memakai bind dan port default. Jika `LOCAL_API_BIND` atau `LOCAL_API
 
 Pada port default, buka [dashboard lokal](http://localhost:3000). Untuk database baru, masuk dengan akun bootstrap. Jika database sudah berisi akun, gunakan kredensialnya.
 
-Di dashboard, buka **Toko & lokasi**, buat toko dan lokasi, lalu buat kode enrollment untuk lokasi tersebut. Untuk percobaan, pakai satu pemakaian dan waktu kedaluwarsa singkat. Salin kode saat muncul.
+Jika toko dan lokasi belum diketahui, buka **Setup awal → Buat kode sekali pakai**. Untuk unit yang sudah memiliki tujuan, buka **Toko & lokasi**, buat toko dan lokasi lalu buat kode enrollment untuk lokasi tersebut. Lihat [setup awal dan penempatan](SETUP-AWAL-PENYIMPANAN.md). Untuk percobaan, pakai satu pemakaian dan waktu kedaluwarsa singkat. Salin kode saat muncul.
 
 ## 3. Hubungkan Android
 
-Buka folder `android` di Android Studio lalu jalankan varian debug `demo-xml` atau `demo-compose`. Alternatifnya gunakan `cd android` lalu `.\gradlew.bat :demo-xml:assembleDebug :demo-compose:assembleDebug`. APK berada di folder `build/outputs/apk/debug` milik masing-masing modul.
+**URL dasar diatur saat build** untuk kedua aplikasi standar, Compose dan XML. Dari folder utama proyek, jalankan contoh PowerShell berikut setelah mengganti URL dengan alamat API yang sudah diuji dari perangkat.
 
-| Perangkat | URL di formulir demo |
+```powershell
+Set-Location android
+.\gradlew.bat "-PvendguardBaseUrl=http://192.168.1.20:8080" :demo-compose:assembleDebug :demo-xml:assembleDebug
+Set-Location ..
+```
+
+Untuk Android Studio, isi `vendguardBaseUrl=https://kiosk.example.com` di `android/gradle.properties` dengan alamat sendiri lalu sinkronkan Gradle. Hindari menyimpan URL lingkungan lokal ke Git. Parameter `-P` mengesampingkan nilai tersebut. Jika properti kosong atau tidak diatur, periksa konfigurasi di `demo-compose/build.gradle.kts` dan `demo-xml/build.gradle.kts`. Tanpa properti, kedua modul memakai alamat ngrok lama dari proyek. Pastikan alamat itu masih dikuasai organisasi sebelum pendaftaran. Jangan sertakan token, `/api/v1`, `/login`, atau `/health/ready`. Alamat yang disematkan tetap dapat dibaca dari APK.
+
+Pasang salah satu APK sesuai paket aplikasi. Untuk instalasi baru masukkan **Nama mesin** dan **Kode pendaftaran**. Untuk mengganti alamat pada server dan basis data yang sama, pasang pembaruan dengan ID paket dan tanda tangan yang sama lalu pilih **Terapkan konfigurasi build → Periksa dan simpan** di Setup Compose atau halaman utama XML. Mengganti URL saat build saja tidak menimpa registrasi tersimpan. Mode uji terpisah `vendguardDesignPilot=true` pada Compose memakai `vendguardPilotBaseUrl`.
+
+APK berada di folder `build/outputs/apk/debug` milik masing-masing modul.
+
+| Perangkat | Nilai `vendguardBaseUrl` saat build |
 |---|---|
 | Emulator Android Studio | `http://10.0.2.2:8080` |
 | Perangkat fisik pada Wi-Fi yang sama | `http://IP-LAN-KOMPUTER:8080` |
@@ -103,7 +115,7 @@ Jika hanya memakai emulator Android Studio, `LOCAL_API_BIND` boleh tidak dicantu
    ```
 
    Backend harus berstatus `healthy`. Contoh kolom **PORTS** adalah `192.168.1.20:8080->8080/tcp` dan hasil permintaan dari komputer harus menampilkan `status` bernilai `ready`.
-4. Sambungkan HP ke Wi-Fi yang sama. Pastikan HP dan komputer masing-masing tetap memakai alamat IP sendiri. Buka `http://192.168.1.20:8080/health/ready` di browser HP. Jika muncul `{"status":"ready"}`, isi **Base URL VendGuard** di APK debug dengan `http://192.168.1.20:8080`. Pakai URL dasar tersebut tanpa `/health/ready`.
+4. Sambungkan HP ke Wi-Fi yang sama. Pastikan HP dan komputer masing-masing tetap memakai alamat IP sendiri. Buka `http://192.168.1.20:8080/health/ready` di browser HP. Jika muncul `{"status":"ready"}`, build APK debug dengan `-PvendguardBaseUrl=http://192.168.1.20:8080`. Pakai URL dasar tersebut tanpa `/health/ready`.
 
 ### Atasi HP gagal terhubung lewat Wi-Fi
 
@@ -131,7 +143,7 @@ Jika hanya memakai emulator Android Studio, `LOCAL_API_BIND` boleh tidak dicantu
    ```
 
    Uji ulang dari browser HP. Jika IP HP berubah, perbarui aturan itu dengan `Set-NetFirewallRule -Name 'VendGuard-API-LAN-HP' -RemoteAddress $ipHp` setelah mengisi ulang `$ipHp`.
-4. **Browser HP mendapat `ready`, tetapi aplikasi gagal.** Salin URL dasar yang sama ke **Base URL VendGuard** dan pastikan APK yang terpasang adalah varian **debug** untuk pengujian HTTP lokal. Untuk APK **release**, gunakan URL HTTPS.
+4. **Browser HP mendapat `ready`, tetapi aplikasi gagal.** Gunakan URL dasar yang sama untuk `vendguardBaseUrl` saat build dan pastikan APK yang terpasang adalah varian **debug** untuk pengujian HTTP lokal. Untuk APK **release**, gunakan URL HTTPS.
 
 ### Daftarkan perangkat
 
@@ -141,8 +153,8 @@ Masukkan nama perangkat dan kode. Pertahankan aplikasi demo terbuka sampai dashb
 
 1. Perbarui kedua image dan pasang APK terbaru. Untuk lokal, jalankan `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build --wait`. Untuk cloud, gunakan file override cloud dan URL HTTPS.
 2. Dari Android, daftarkan perangkat jika baru. APK terbaru mengaktifkan navigasi kiosk pada saat pendaftaran. Jika memasang pembaruan dengan ID paket dan tanda tangan yang sama, registrasi sebelumnya tetap dipakai. Perangkat lama yang navigasinya belum aktif dapat menekan **Aktifkan navigasi dari web** satu kali.
-3. Biarkan aplikasi kiosk tampil. Masuk ke dashboard sebagai ADMIN atau OPERATOR, lalu buka perangkat yang sudah online. Pada panel **Remote kiosk**, klik **Diagnostik** di bawah bingkai HP dan cek hasil di dashboard serta tampilan aplikasi. Gunakan **Kembali** untuk menutup pemeliharaan atau kembali dari diagnostik, dan **Beranda** untuk membersihkan tampilan diagnostik.
-4. Untuk akses keyboard, gunakan Tab sampai fokus berada di salah satu tombol navigasi. Tombol `1` menjalankan **Kembali**, `2` menjalankan **Beranda**, dan `3` menjalankan **Diagnostik**. Tunggu hasil di bagian **Aksi terakhir** sebelum mengirim perintah lain. Dengan server dan APK terbaru, agen memeriksa antrean setiap 2 detik setelah navigasi aktif. Dashboard memeriksa hasil sekitar sekali per detik. Heartbeat telemetri tetap setiap 30 detik. Jika kanal cepat gagal, agen kembali memakai heartbeat.
+3. Biarkan aplikasi kiosk tampil. Masuk ke dashboard sebagai ADMIN atau OPERATOR, lalu buka perangkat yang sudah online. Di **Remote layar → Aksi aplikasi**, klik **Diagnostik** dan cek hasil di dashboard serta tampilan aplikasi. Gunakan **Kembali aplikasi** untuk menutup pemeliharaan atau kembali dari diagnostik, dan **Beranda aplikasi** untuk membersihkan tampilan diagnostik.
+4. Untuk akses keyboard, gunakan Tab sampai fokus berada di salah satu tombol navigasi. Saat sesi aktif dan gambar sudah tampil, tombol `1` menjalankan **Home**, `2` menjalankan **Back**, dan `3` menjalankan **Recent**. Tunggu hasil di bagian **Aksi terakhir** sebelum mengirim perintah lain. Dengan server dan APK terbaru, agen memeriksa antrean setiap 2 detik setelah navigasi aktif. Dashboard memeriksa hasil sekitar sekali per detik. Heartbeat telemetri tetap setiap 30 detik. Jika kanal cepat gagal, agen kembali memakai heartbeat.
 5. Untuk mencabut akses navigasi, ketuk **Nonaktifkan navigasi dari web** pada unit. Aplikasi memulai heartbeat baru dan backend membatalkan perintah navigasi yang masih menunggu pengiriman.
 
 Langkah ini menguji kontrol fungsi aplikasi kiosk. Berbagi tampilan seluruh layar melalui Android memakai alur terpisah di bawah.
@@ -155,7 +167,7 @@ Untuk membuka kontrol scrcpy dari bingkai detail perangkat, ikuti [setup scrcpy 
 
 1. Dari folder utama, perbarui image lokal dengan `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build --wait`. Untuk cloud, jalankan perintah di bagian [cloud HTTPS](#5-jalankan-di-cloud-dengan-https).
 2. Pasang APK terbaru pada Android. Jika memperbarui aplikasi dengan ID paket dan tanda tangan yang sama melalui Android Studio, registrasi yang sudah tersimpan tetap dipakai selama URL server dan database tetap sama. Untuk server cloud baru, daftarkan perangkat ke server itu dengan kode enrollment untuk lokasi yang benar.
-3. Di dashboard, masuk sebagai ADMIN atau OPERATOR. Buka perangkat yang online, pilih kualitas **420p**, **720p**, atau **1080p**, lalu klik **Layar langsung → Minta sesi layar**. Pertahankan halaman ini terbuka. Ubah kualitas dengan memulai sesi baru; default 720p.
+3. Di dashboard, masuk sebagai ADMIN atau OPERATOR. Buka perangkat yang online, pilih **Remote layar → Pengaturan sesi**, pilih kualitas **420p**, **720p**, atau **1080p**, lalu klik **Minta sesi layar**. Pertahankan halaman ini terbuka. Ubah kualitas dengan memulai sesi baru; default 720p.
 4. Jika aplikasi kiosk sedang terbuka, permintaan diperiksa otomatis setiap sekitar 2 detik. Jika di Home, Android 10+ menampilkan notifikasi permintaan yang perlu diketuk. Izinkan notifikasi saat setup, lalu setujui dialog berbagi layar bawaan Android untuk sesi tersebut.
 5. Pastikan gambar bergerak di browser dan lihat angka FPS saat layar berubah. Uji 420p dan 720p pada jaringan yang dipakai mesin, lalu 1080p bila jaringan dan perangkat memadai. Uji **Hentikan sesi layar** dari web dan dari notifikasi Android pada dua sesi terpisah. Pastikan gambar hilang saat sesi selesai.
 
@@ -165,7 +177,7 @@ Jika tombol web sudah ada tetapi perangkat belum menampilkan **Berbagi layar ke 
 
 ### Batas alur sekali konfigurasi
 
-Untuk klik dan geser pada **Layar langsung**, aktifkan **Kendali sentuh VendGuard** secara manual satu kali melalui tombol **Aktifkan kendali sentuh sekali** di APK terbaru. Setelah operator meminta sesi dari web dan dialog berbagi layar Android disetujui, klik atau geser gambar pada bingkai HP. Jika gambar terlihat tetapi input tidak bekerja, cek apakah layanan tersebut aktif di Pengaturan Aksesibilitas. [Panduan SDK dan kendali sentuh](ANDROID_INTEGRATION.md#klik-dan-geser-pada-layar-langsung).
+Untuk klik dan geser pada **Layar langsung**, aktifkan **Kendali sentuh VendGuard** secara manual satu kali melalui **Dukungan → Buka pengaturan kendali sentuh** di Compose atau **Aktifkan kendali sentuh sekali** di APK terbaru. Setelah operator meminta sesi dari web dan dialog berbagi layar Android disetujui, klik atau geser gambar pada bingkai HP. Jika gambar terlihat tetapi input tidak bekerja, cek apakah layanan tersebut aktif di Pengaturan Aksesibilitas. [Panduan SDK dan kendali sentuh](ANDROID_INTEGRATION.md#klik-dan-geser-pada-layar-langsung).
 
 Setelah enrollment, SDK menyimpan URL server dan token perangkat, lalu memulai kembali agen saat aplikasi kiosk dibuka. Shortcut aplikasi di web aktif tanpa langkah kedua. Permintaan layar dari web dipantau selama aktivitas kiosk tampil di depan. Android tetap meminta persetujuan sistem pada setiap sesi MediaProjection. Klik dan geser pada gambar memakai layanan aksesibilitas yang diaktifkan saat provisioning. Untuk keyboard seluruh perangkat, gunakan [integrasi scrcpy dashboard](SCRCPY_DASHBOARD.md) pada perangkat yang telah diotorisasi melalui ADB dan jaringan privat. Integrasi scrcpy saat ini memasangkan satu perangkat per stack Compose. Jangkauan dari cloud bergantung pada rute privat ke endpoint ADB unit.
 

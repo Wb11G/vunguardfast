@@ -1,0 +1,148 @@
+{
+  "unassigned-visible": true,
+  "setup": {
+    "vw": 1440,
+    "sw": 1440,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Setup awal",
+    "unnamed": [],
+    "domContentLoadedMs": 56,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 950,
+        "scroll": 207,
+        "visible": 207
+      },
+      ".account": {
+        "x": 15,
+        "y": 828,
+        "w": 177,
+        "h": 100,
+        "scroll": 177,
+        "visible": 177
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "setup-mobile": {
+    "vw": 390,
+    "sw": 375,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Setup awal",
+    "unnamed": [],
+    "domContentLoadedMs": 56,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 375,
+        "h": 57,
+        "scroll": 375,
+        "visible": 375
+      },
+      ".account": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "placed": true,
+  "penyimpanan": {
+    "vw": 1440,
+    "sw": 1440,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Penyimpanan",
+    "unnamed": [],
+    "domContentLoadedMs": 41,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 950,
+        "scroll": 207,
+        "visible": 207
+      },
+      ".account": {
+        "x": 15,
+        "y": 828,
+        "w": 177,
+        "h": 100,
+        "scroll": 177,
+        "visible": 177
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "penyimpanan-mobile": {
+    "vw": 390,
+    "sw": 375,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Penyimpanan",
+    "unnamed": [],
+    "domContentLoadedMs": 41,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 375,
+        "h": 57,
+        "scroll": 375,
+        "visible": 375
+      },
+      ".account": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "five-states": true,
+  "low-storage": true,
+  "pre-eol-warning": true,
+  "assigned-search": true,
+  "detail-link": true,
+  "/setup-320": true,
+  "/setup-390": true,
+  "/setup-768": true,
+  "/setup-900": true,
+  "/setup-1024": true,
+  "/setup-1440": true,
+  "/storage-320": true,
+  "/storage-390": true,
+  "/storage-768": true,
+  "/storage-900": true,
+  "/storage-1024": true,
+  "/storage-1440": true,
+  "/-320": true,
+  "/-390": true,
+  "/-768": true,
+  "/-900": true,
+  "/-1024": true,
+  "/-1440": true,
+  "audit-entry": true
+}

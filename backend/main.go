@@ -97,6 +97,12 @@ var kioskNavigationSchema string
 //go:embed migrations/003_recovery_diagnostics.sql
 var recoveryDiagnosticsSchema string
 
+//go:embed migrations/004_remote_readiness.sql
+var remoteReadinessSchema string
+
+//go:embed migrations/005_unassigned_devices.sql
+var unassignedSchema string
+
 func migrate(ctx context.Context, db *pgxpool.Pool) error {
 	tx, err := db.Begin(ctx)
 	if err != nil {
@@ -128,6 +134,12 @@ func migrate(ctx context.Context, db *pgxpool.Pool) error {
 		return err
 	}
 	if _, err := tx.Exec(ctx, recoveryDiagnosticsSchema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, remoteReadinessSchema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, unassignedSchema); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

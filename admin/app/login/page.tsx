@@ -28,17 +28,12 @@ export default function LoginPage() {
   return (
     <main className="loginPage">
       <section className="loginPanel">
-        <div className="loginIntro">
-          <span className="eyebrow">Fleet operations</span>
-          <h1>Perangkat siap dipantau, tindakan tetap terkendali.</h1>
-          <p>VendGuard hanya menjalankan aksi aplikasi yang didaftarkan host. Semua tindakan operator dicatat.</p>
-        </div>
         <form onSubmit={submit} className="loginForm">
-          <div className="brand large"><span className="brandMark">VG</span><strong>VendGuard</strong></div>
-          <h2>Masuk ke admin</h2>
+          <div className="brand"><strong>VendGuard</strong></div>
+          <h1>Masuk ke konsol armada</h1>
           <label>Nama pengguna<input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="username" required /></label>
           <label>Kata sandi<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="current-password" required /></label>
-          {message && <p className="errorText">{message}</p>}
+          {message && <p className="errorText" role="alert">{message}</p>}
           <button className="primaryButton" disabled={busy}>{busy ? "Memeriksa…" : "Masuk"}</button>
         </form>
       </section>

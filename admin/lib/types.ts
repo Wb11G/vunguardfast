@@ -75,6 +75,26 @@ export interface Device {
   model?: string;
   allowedActions: ActionType[];
   lastSeen?: string;
+  remoteReadiness?: {
+    apiLevel: number;
+    deviceOwner: boolean;
+    touchEnabled: boolean;
+    batteryExempt: boolean;
+    notificationsEnabled: boolean;
+    monitorRunning: boolean;
+    deviceLocked: boolean;
+    captureTier?: "PRIVILEGED_ROOT" | "PRIVILEGED_SYSTEM" | "AUTO_CONSENT" | "ANDROID_CONSENT";
+    hasRoot?: boolean;
+    homeSelected?: boolean;
+    screenInteractive?: boolean;
+    touchReady?: boolean;
+    requestNotifications?: boolean;
+    sessionNotifications?: boolean;
+    pollAgeSeconds?: number;
+    uptimeSeconds?: number;
+    sharing?: boolean;
+    hostView?: "HOME" | "BACKGROUND" | "SETUP" | "SUPPORT" | "DIAGNOSTICS" | "MAINTENANCE";
+  };
   online: boolean;
   recoveryPending?: boolean;
   telemetry?: Telemetry;

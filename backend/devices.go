@@ -58,6 +58,27 @@ type machineTelemetry struct {
 	TemperatureDisplay string `json:"temperatureDisplay"`
 }
 
+type remoteReadiness struct {
+	APILevel             int    `json:"apiLevel"`
+	DeviceOwner          bool   `json:"deviceOwner"`
+	TouchEnabled         bool   `json:"touchEnabled"`
+	BatteryExempt        bool   `json:"batteryExempt"`
+	NotificationsEnabled bool   `json:"notificationsEnabled"`
+	MonitorRunning       bool   `json:"monitorRunning"`
+	DeviceLocked         bool   `json:"deviceLocked"`
+	CaptureTier          string `json:"captureTier,omitempty"`
+	HasRoot              *bool  `json:"hasRoot,omitempty"`
+	HomeSelected         *bool  `json:"homeSelected,omitempty"`
+	ScreenInteractive    *bool  `json:"screenInteractive,omitempty"`
+	TouchReady           *bool  `json:"touchReady,omitempty"`
+	RequestNotifications *bool  `json:"requestNotifications,omitempty"`
+	SessionNotifications *bool  `json:"sessionNotifications,omitempty"`
+	PollAgeSeconds       *int64 `json:"pollAgeSeconds,omitempty"`
+	UptimeSeconds        *int64 `json:"uptimeSeconds,omitempty"`
+	Sharing              *bool  `json:"sharing,omitempty"`
+	HostView             string `json:"hostView,omitempty"`
+}
+
 func (m *machineTelemetry) valid() bool {
 	if m == nil {
 		return true
@@ -148,9 +169,29 @@ func (s *server) enroll(w http.ResponseWriter, r *http.Request) error {
 	var location string
 	var targetDevice *string
 	err = transaction(ctx, s.db, func(tx pgx.Tx) error {
+		// Recovery issuance also locks the device before updating codes.
+		err := tx.QueryRow(ctx, `SELECT target_device_id::text FROM enrollment_codes
+			WHERE code_hash=$1 AND revoked_at IS NULL AND expires_at>now()`, codeHash).Scan(&targetDevice)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return denied()
+		}
+		if err != nil {
+			return err
+		}
+		if targetDevice != nil {
+			var lockedID string
+			err := tx.QueryRow(ctx, `SELECT id::text FROM devices WHERE id=$1 AND revoked_at IS NULL
+				AND recovery_pending FOR UPDATE`, *targetDevice).Scan(&lockedID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return denied()
+			}
+			if err != nil {
+				return err
+			}
+		}
 		var uses, max int
-		err := tx.QueryRow(ctx, `SELECT location_id::text,used_count,max_uses,target_device_id::text FROM enrollment_codes
-			WHERE code_hash=$1 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, codeHash).Scan(&location, &uses, &max, &targetDevice)
+		err = tx.QueryRow(ctx, `SELECT COALESCE(location_id::text,''),used_count,max_uses FROM enrollment_codes
+			WHERE code_hash=$1 AND revoked_at IS NULL AND expires_at>now() FOR UPDATE`, codeHash).Scan(&location, &uses, &max)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && uses >= max) {
 			return denied()
 		}
@@ -170,7 +211,7 @@ func (s *server) enroll(w http.ResponseWriter, r *http.Request) error {
 			}
 		} else {
 			result, err := tx.Exec(ctx, `INSERT INTO devices(id,installation_id,location_id,name,device_token_hash,
-			sdk_version,android_version,model,allowed_actions) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+			sdk_version,android_version,model,allowed_actions) VALUES($1,$2,NULLIF($3,'')::uuid,$4,$5,$6,$7,$8,$9)
 			ON CONFLICT(installation_id) DO NOTHING`, id, installation, location, name, hashSecret(token),
 				in.SDKVersion, in.AndroidVersion, in.Model, in.AllowedActions)
 			if err != nil {
@@ -272,12 +313,32 @@ func (s *server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 		metadata
 		Telemetry        telemetry
 		MachineTelemetry *machineTelemetry `json:"machineTelemetry"`
+		RemoteReadiness  *remoteReadiness  `json:"remoteReadiness"`
 	}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
 	if !in.metadata.valid() || !in.Telemetry.valid() || !in.MachineTelemetry.valid() {
 		return invalid("Heartbeat atau telemetri tidak valid")
+	}
+	if in.RemoteReadiness != nil && (in.RemoteReadiness.APILevel < 24 || in.RemoteReadiness.APILevel > 1000) {
+		return invalid("Level API Android tidak valid")
+	}
+	if v := in.RemoteReadiness; v != nil {
+		switch v.CaptureTier {
+		case "", "ANDROID_CONSENT", "AUTO_CONSENT", "PRIVILEGED_ROOT", "PRIVILEGED_SYSTEM":
+		default:
+			return invalid("Jalur layar tidak dikenal")
+		}
+		switch v.HostView {
+		case "", "BACKGROUND", "HOME", "DIAGNOSTICS", "MAINTENANCE", "SETUP", "SUPPORT":
+		default:
+			return invalid("Tampilan kiosk tidak dikenal")
+		}
+		if v.UptimeSeconds != nil && (*v.UptimeSeconds < 0 || *v.UptimeSeconds > 3155760000) ||
+			v.PollAgeSeconds != nil && (*v.PollAgeSeconds < 0 || v.UptimeSeconds == nil || *v.PollAgeSeconds > *v.UptimeSeconds) {
+			return invalid("Waktu pemantau tidak valid")
+		}
 	}
 	enabledNavigation := make([]string, 0, len(kioskNavigationActions))
 	for _, name := range kioskNavigationActions {
@@ -288,14 +349,20 @@ func (s *server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 	t := in.Telemetry
 	ctx := r.Context()
 	out := M{"serverTime": time.Now().UTC(), "nextHeartbeatSeconds": 30}
+	if r.Header.Get("X-VendGuard-Remote-Readiness") == "1" {
+		out["supportsRemoteReadiness"] = true
+		if r.Header.Get("X-VendGuard-Recovery") == "2" {
+			out["supportsRecoveryV2"] = true
+		}
+	}
 	err := transaction(ctx, s.db, func(tx pgx.Tx) error {
 		id, err := deviceAuth(ctx, tx, r)
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `UPDATE devices SET last_seen=now(),sdk_version=$2,android_version=$3,model=$4,
+		if _, err = tx.Exec(ctx, `UPDATE devices SET last_seen=now(),sdk_version=$2,android_version=$3,model=$4,remote_readiness=$7::jsonb,
 			allowed_actions=ARRAY(SELECT action FROM unnest(allowed_actions) AS a(action) WHERE action <> ALL($5::text[])) || $6::text[]
-			WHERE id=$1`, id, in.SDKVersion, in.AndroidVersion, in.Model, kioskNavigationActions, enabledNavigation); err != nil {
+			WHERE id=$1`, id, in.SDKVersion, in.AndroidVersion, in.Model, kioskNavigationActions, enabledNavigation, in.RemoteReadiness); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO telemetry(device_id,memory_free_bytes,memory_total_bytes,
@@ -435,11 +502,12 @@ func (s *server) createAction(w http.ResponseWriter, r *http.Request, actor user
 }
 
 const deviceSelect = `SELECT jsonb_strip_nulls(jsonb_build_object(
-	'id',d.id,'name',d.name,'installationId',d.installation_id,'locationId',l.id,'locationName',l.name,
-	'storeId',s.id,'storeName',s.name,'sdkVersion',d.sdk_version,'androidVersion',d.android_version,
+	'id',d.id,'name',d.name,'installationId',d.installation_id,'locationId',COALESCE(l.id::text,''),'locationName',COALESCE(l.name,''),
+	'storeId',COALESCE(s.id::text,''),'storeName',COALESCE(s.name,''),'sdkVersion',d.sdk_version,'androidVersion',d.android_version,
 	'model',d.model,'allowedActions',d.allowed_actions,'lastSeen',d.last_seen,
 	'online',COALESCE(d.last_seen>=now()-make_interval(secs=>$1::int),false) AND NOT d.recovery_pending,
 	'recoveryPending',d.recovery_pending,
+	'remoteReadiness',d.remote_readiness,
 	'telemetry',CASE WHEN t.id IS NOT NULL THEN jsonb_build_object('recordedAt',t.recorded_at,
 	'memoryFreeBytes',t.memory_free_bytes,'memoryTotalBytes',t.memory_total_bytes,
 	'storageFreeBytes',t.storage_free_bytes,'storageTotalBytes',t.storage_total_bytes,
@@ -452,7 +520,7 @@ const deviceSelect = `SELECT jsonb_strip_nulls(jsonb_build_object(
 	'preEolInfo',sd.pre_eol_info,'detail',sd.detail) END,
 	'machineTelemetry',CASE WHEN mt.recorded_at IS NOT NULL THEN jsonb_build_object('recordedAt',mt.recorded_at,
 	'source',mt.source,'doorStatus',mt.door_status,'temperatureDisplay',mt.temperature_display) END
-	)) FROM devices d JOIN locations l ON l.id=d.location_id JOIN stores s ON s.id=l.store_id
+	)) FROM devices d LEFT JOIN locations l ON l.id=d.location_id LEFT JOIN stores s ON s.id=l.store_id
 	LEFT JOIN LATERAL(SELECT * FROM telemetry WHERE device_id=d.id ORDER BY recorded_at DESC,id DESC LIMIT 1)t ON true
 	LEFT JOIN LATERAL(SELECT * FROM device_actions WHERE device_id=d.id ORDER BY requested_at DESC LIMIT 1)a ON true
 	LEFT JOIN device_storage_diagnostics sd ON sd.device_id=d.id

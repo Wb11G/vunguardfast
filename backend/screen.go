@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/subtle"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image/jpeg"
@@ -12,6 +13,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -26,6 +29,7 @@ const (
 	screenMaxBytes       = 2 << 20
 	screenMaxSessions    = 16
 	screenVideoMaxPacket = 1 << 20
+	screenInputWait      = 2500 * time.Millisecond
 )
 
 type screenRelay struct {
@@ -36,32 +40,48 @@ type screenRelay struct {
 }
 
 type screenSession struct {
-	ID           uuid.UUID
-	Owner        string
-	Operator     string
-	RequestUntil time.Time
-	Active       bool
-	ViewerUntil  time.Time
-	Frame        []byte
-	FrameAt      time.Time
-	Seq          int
-	Quality      int
-	TargetFPS    int
-	Codec        string
-	VideoPackets chan []byte
-	DropUntilKey bool
-	Inputs       []screenInput
+	ID             uuid.UUID
+	Owner          string
+	Operator       string
+	AndroidConsent bool
+	AndroidControl bool
+	RequestUntil   time.Time
+	Active         bool
+	ViewerUntil    time.Time
+	Frame          []byte
+	FrameAt        time.Time
+	Seq            int
+	Quality        int
+	TargetFPS      int
+	Codec          string
+	VideoPackets   chan []byte
+	DropUntilKey   bool
+	LatestVideoKey []byte
+	Inputs         []screenInput
+	InputReady     chan struct{}
+	PathInput      bool
+	InputStream    bool
+	Done           chan struct{}
+}
+
+type screenPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
 }
 
 type screenInput struct {
-	Kind       string    `json:"kind"`
-	Key        string    `json:"key,omitempty"`
-	X          float64   `json:"x"`
-	Y          float64   `json:"y"`
-	EndX       float64   `json:"endX"`
-	EndY       float64   `json:"endY"`
-	DurationMs int       `json:"durationMs"`
-	QueuedAt   time.Time `json:"-"`
+	Points     []screenPoint `json:"points,omitempty"`
+	Kind       string        `json:"kind"`
+	Action     string        `json:"action,omitempty"`
+	Key        string        `json:"key,omitempty"`
+	Text       string        `json:"text,omitempty"`
+	KeyCode    string        `json:"keyCode,omitempty"`
+	X          float64       `json:"x"`
+	Y          float64       `json:"y"`
+	EndX       float64       `json:"endX"`
+	EndY       float64       `json:"endY"`
+	DurationMs int           `json:"durationMs"`
+	QueuedAt   time.Time     `json:"-"`
 }
 
 var screenEnded = &httpError{410, "screen_ended", "Sesi layar sudah berakhir"}
@@ -77,7 +97,7 @@ func (session *screenSession) renewViewer(now time.Time) time.Time {
 func (relay *screenRelay) removeExpired(now time.Time) {
 	for device, session := range relay.sessions {
 		if !now.Before(session.ViewerUntil) || (!session.Active && !now.Before(session.RequestUntil)) {
-			delete(relay.sessions, device)
+			relay.removeSession(device)
 		} else if len(session.Frame) > 0 && now.Sub(session.FrameAt) >= screenFrameTTL {
 			session.Frame = nil
 		}
@@ -88,6 +108,51 @@ func (relay *screenRelay) sweep() {
 	relay.mu.Lock()
 	defer relay.mu.Unlock()
 	relay.removeExpired(relay.now())
+}
+
+func (relay *screenRelay) endDeviceSession(device uuid.UUID) {
+	relay.mu.Lock()
+	defer relay.mu.Unlock()
+	relay.removeSession(device)
+}
+
+// The caller holds relay.mu.
+func (relay *screenRelay) removeSession(device uuid.UUID) {
+	if session := relay.sessions[device]; session != nil {
+		session.notifyInputWaiters()
+		if session.Done != nil {
+			close(session.Done)
+		}
+	}
+	delete(relay.sessions, device)
+}
+
+// The caller holds relay.mu.
+func (session *screenSession) notifyInputWaiters() {
+	if session.InputReady != nil {
+		close(session.InputReady)
+		session.InputReady = nil
+	}
+}
+
+// The caller holds relay.mu.
+func (session *screenSession) takeInput(now time.Time) *screenInput {
+	for len(session.Inputs) > 0 {
+		input := session.Inputs[0]
+		session.Inputs = session.Inputs[1:]
+		if now.Sub(input.QueuedAt) <= 3*time.Second {
+			return &input
+		}
+	}
+	return nil
+}
+
+// The caller holds relay.mu.
+func (session *screenSession) waitForInput() <-chan struct{} {
+	if session.InputReady == nil {
+		session.InputReady = make(chan struct{})
+	}
+	return session.InputReady
 }
 
 func (relay *screenRelay) withSession(device, id uuid.UUID, operation func(*screenSession, time.Time) error) error {
@@ -120,7 +185,7 @@ func webScreenIDs(r *http.Request) (uuid.UUID, uuid.UUID, error) {
 func (relay *screenRelay) webDevice(r *http.Request, device uuid.UUID) (bool, error) {
 	var online bool
 	err := relay.server.db.QueryRow(r.Context(), `SELECT COALESCE(last_seen>=now()-make_interval(secs=>$2::int),false)
-		FROM devices WHERE id=$1 AND revoked_at IS NULL`, device, relay.server.cfg.onlineSeconds).Scan(&online)
+		FROM devices WHERE id=$1 AND revoked_at IS NULL AND NOT recovery_pending`, device, relay.server.cfg.onlineSeconds).Scan(&online)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, missing("Perangkat tidak ditemukan")
 	}
@@ -129,14 +194,19 @@ func (relay *screenRelay) webDevice(r *http.Request, device uuid.UUID) (bool, er
 
 func (relay *screenRelay) request(w http.ResponseWriter, r *http.Request, actor user) error {
 	var options struct {
-		Quality int    `json:"quality"`
-		Codec   string `json:"codec"`
-		FPS     int    `json:"fps"`
+		Quality        int    `json:"quality"`
+		Codec          string `json:"codec"`
+		FPS            int    `json:"fps"`
+		AndroidConsent bool   `json:"androidConsent"`
+		AndroidControl bool   `json:"androidControl"`
 	}
 	if r.ContentLength != 0 {
 		if err := readJSON(w, r, &options); err != nil {
 			return err
 		}
+	}
+	if options.AndroidControl && !options.AndroidConsent {
+		return invalid("Kendali sentuh memerlukan sesi Android")
 	}
 	if options.Quality == 0 {
 		options.Quality = 720
@@ -160,6 +230,8 @@ func (relay *screenRelay) request(w http.ResponseWriter, r *http.Request, actor 
 	if err != nil {
 		return err
 	}
+	relay.mu.Lock()
+	defer relay.mu.Unlock()
 	online, err := relay.webDevice(r, device)
 	if err != nil {
 		return err
@@ -167,13 +239,14 @@ func (relay *screenRelay) request(w http.ResponseWriter, r *http.Request, actor 
 	if !online {
 		return conflict("Perangkat sedang offline")
 	}
-	relay.mu.Lock()
-	defer relay.mu.Unlock()
 	now := relay.now()
 	relay.removeExpired(now)
 	if previous := relay.sessions[device]; previous != nil {
 		if previous.Owner != actor.ID {
 			return conflict("Operator lain sedang memakai sesi layar perangkat ini")
+		}
+		if previous.AndroidConsent != options.AndroidConsent || previous.AndroidControl != options.AndroidControl {
+			return conflict("Hentikan sesi sebelumnya sebelum mengganti mode video")
 		}
 		writeJSON(w, 200, M{"id": previous.ID, "quality": previous.Quality, "codec": previous.Codec, "fps": previous.TargetFPS})
 		return nil
@@ -181,7 +254,7 @@ func (relay *screenRelay) request(w http.ResponseWriter, r *http.Request, actor 
 	if len(relay.sessions) >= screenMaxSessions {
 		return &httpError{503, "screen_capacity", "Kapasitas sesi layar sedang penuh"}
 	}
-	session := &screenSession{ID: uuid.New(), Owner: actor.ID, Operator: actor.Username, Quality: options.Quality, Codec: options.Codec, TargetFPS: options.FPS, RequestUntil: now.Add(screenRequestTTL), ViewerUntil: now.Add(screenViewerTTL)}
+	session := &screenSession{ID: uuid.New(), Owner: actor.ID, Operator: actor.Username, AndroidConsent: options.AndroidConsent, AndroidControl: options.AndroidControl, Quality: options.Quality, Codec: options.Codec, TargetFPS: options.FPS, RequestUntil: now.Add(screenRequestTTL), ViewerUntil: now.Add(screenViewerTTL)}
 	if err := recordAudit(r.Context(), relay.server.db, actor.ID, "SCREEN_REQUESTED", "device", device.String(), M{"screenId": session.ID, "quality": session.Quality}); err != nil {
 		return err
 	}
@@ -216,6 +289,13 @@ func (relay *screenRelay) status(w http.ResponseWriter, r *http.Request, actor u
 			state = "ACTIVE"
 		}
 		result = M{"state": state, "expiresAt": expires.UTC(), "sequence": 0, "quality": session.Quality, "codec": session.Codec, "fps": session.TargetFPS}
+		if session.AndroidConsent {
+			result["androidConsent"] = true
+			result["androidControl"] = session.AndroidControl
+		}
+		if session.PathInput {
+			result["pathInput"] = true
+		}
 		if session.Frame != nil || session.Codec == "h264" {
 			result["sequence"] = session.Seq
 		}
@@ -332,6 +412,9 @@ func (relay *screenRelay) videoStream(w http.ResponseWriter, r *http.Request, ac
 		}
 		session.VideoPackets = packets
 		session.DropUntilKey = true
+		if session.LatestVideoKey != nil {
+			packets <- session.LatestVideoKey
+		}
 		return nil
 	})
 	if err != nil {
@@ -361,6 +444,9 @@ func (relay *screenRelay) videoStream(w http.ResponseWriter, r *http.Request, ac
 		case <-r.Context().Done():
 			return nil
 		case packet := <-packets:
+			if err := relay.withSession(device, id, func(*screenSession, time.Time) error { return nil }); err != nil {
+				return nil
+			}
 			if err := writePacket(packet); err != nil {
 				return nil
 			}
@@ -390,25 +476,73 @@ func (relay *screenRelay) sendInput(w http.ResponseWriter, r *http.Request, acto
 	valid := func(x, y float64) bool { return x >= 0 && x <= 1 && y >= 0 && y <= 1 }
 	keys := map[string]bool{"HOME": true, "BACK": true, "APP_SWITCH": true,
 		"VOLUME_UP": true, "VOLUME_DOWN": true, "LOCK": true}
-	validGesture := (input.Kind == "tap" || input.Kind == "swipe") && input.Key == "" &&
+	touchActions := map[string]bool{"down": true, "move": true, "up": true, "cancel": true}
+	keyCodes := map[string]bool{
+		"KEYCODE_ENTER": true, "KEYCODE_DEL": true, "KEYCODE_FORWARD_DEL": true,
+		"KEYCODE_TAB": true, "KEYCODE_ESCAPE": true, "KEYCODE_SPACE": true,
+		"KEYCODE_DPAD_UP": true, "KEYCODE_DPAD_DOWN": true, "KEYCODE_DPAD_LEFT": true,
+		"KEYCODE_DPAD_RIGHT": true, "KEYCODE_MOVE_HOME": true, "KEYCODE_MOVE_END": true,
+		"KEYCODE_PAGE_UP": true, "KEYCODE_PAGE_DOWN": true, "KEYCODE_BACK": true,
+		"KEYCODE_HOME": true, "KEYCODE_APP_SWITCH": true, "KEYCODE_WAKEUP": true,
+	}
+	noExtras := input.Action == "" && input.Text == "" && input.KeyCode == ""
+	validGesture := (input.Kind == "tap" || input.Kind == "swipe") && input.Key == "" && noExtras &&
 		valid(input.X, input.Y) && valid(input.EndX, input.EndY) && input.DurationMs >= 0 && input.DurationMs <= 1500
-	validKey := input.Kind == "key" && keys[input.Key] && input.X == 0 && input.Y == 0 &&
+	validKey := input.Kind == "key" && keys[input.Key] && noExtras && input.X == 0 && input.Y == 0 &&
 		input.EndX == 0 && input.EndY == 0 && input.DurationMs == 0
-	if !validGesture && !validKey {
+	validTouch := input.Kind == "touch" && touchActions[input.Action] && input.Key == "" &&
+		input.Text == "" && input.KeyCode == "" && len(input.Points) == 0 &&
+		valid(input.X, input.Y) && input.EndX == 0 && input.EndY == 0 && input.DurationMs == 0
+	validKeyCode := input.Kind == "keycode" && keyCodes[input.KeyCode] && input.Key == "" &&
+		input.Action == "" && input.Text == "" && len(input.Points) == 0 &&
+		input.X == 0 && input.Y == 0 && input.EndX == 0 && input.EndY == 0 && input.DurationMs == 0
+	validText := input.Kind == "text" && input.Text != "" && utf8.ValidString(input.Text) &&
+		utf8.RuneCountInString(input.Text) <= 256 &&
+		!stringsContainsDisallowedControl(input.Text) && input.Key == "" &&
+		input.Action == "" && input.KeyCode == "" && len(input.Points) == 0 &&
+		input.X == 0 && input.Y == 0 && input.EndX == 0 && input.EndY == 0 && input.DurationMs == 0
+	if len(input.Points) > 32 || (len(input.Points) > 0 && input.Kind != "swipe") {
+		return invalid("Lintasan tidak valid")
+	}
+	for _, point := range input.Points {
+		if !valid(point.X, point.Y) {
+			return invalid("Titik di luar layar")
+		}
+	}
+	if !validGesture && !validKey && !validTouch && !validKeyCode && !validText {
 		return invalid("Koordinat atau gestur tidak valid")
 	}
 	err := relay.webAccess(r, actor, func(device uuid.UUID, session *screenSession, now time.Time) error {
+		if session.AndroidConsent && (!session.AndroidControl || !validGesture) {
+			return conflict("Sesi Android ini hanya menerima gestur jika kendali sentuh diaktifkan")
+		}
 		if !session.Active || session.Seq == 0 {
 			return conflict("Layar belum aktif")
 		}
-		if len(session.Inputs) >= 16 {
+		if len(input.Points) > 0 && !session.PathInput {
+			return conflict("Versi Android belum mendukung lintasan")
+		}
+		if len(session.Inputs) >= 64 {
 			return conflict("Antrean input penuh")
 		}
 		input.QueuedAt = now
-		if err := recordAudit(r.Context(), relay.server.db, actor.ID, "SCREEN_INPUT", "device", device.String(), M{"screenId": session.ID, "kind": input.Kind, "key": input.Key}); err != nil {
+		details := M{"screenId": session.ID, "kind": input.Kind}
+		switch input.Kind {
+		case "key":
+			details["key"] = input.Key
+		case "keycode":
+			details["keyCode"] = input.KeyCode
+		case "touch":
+			details["action"] = input.Action
+		case "text":
+			// Never log typed characters in audit logs.
+			details["textLength"] = utf8.RuneCountInString(input.Text)
+		}
+		if err := recordAudit(r.Context(), relay.server.db, actor.ID, "SCREEN_INPUT", "device", device.String(), details); err != nil {
 			return err
 		}
 		session.Inputs = append(session.Inputs, input)
+		session.notifyInputWaiters()
 		return nil
 	})
 	if err == nil {
@@ -418,38 +552,149 @@ func (relay *screenRelay) sendInput(w http.ResponseWriter, r *http.Request, acto
 }
 
 func (relay *screenRelay) nextInput(w http.ResponseWriter, r *http.Request) error {
-	var input *screenInput
-	err := relay.deviceAccess(r, func(_ uuid.UUID, session *screenSession, now time.Time) error {
+	watch := r.URL.Query().Get("watch") == "1"
+	wait := !watch && r.URL.Query().Get("wait") == "1"
+	var timeout <-chan time.Time
+	if wait {
+		timer := time.NewTimer(screenInputWait)
+		defer timer.Stop()
+		timeout = timer.C
+	}
+	for {
+		var input *screenInput
+		var ready <-chan struct{}
+		err := relay.deviceAccess(r, func(_ uuid.UUID, session *screenSession, now time.Time) error {
+			if !session.Active {
+				return screenEnded
+			}
+			if watch || session.InputStream {
+				return nil
+			}
+			input = session.takeInput(now)
+			if input == nil && wait {
+				ready = session.waitForInput()
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		if input != nil {
+			writeJSON(w, http.StatusOK, input)
+			return nil
+		}
+		if ready == nil {
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		}
+		select {
+		case <-r.Context().Done():
+			return nil
+		case <-timeout:
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		case <-ready:
+		}
+	}
+}
+
+func (relay *screenRelay) streamInput(w http.ResponseWriter, r *http.Request) error {
+	var device, id uuid.UUID
+	var done <-chan struct{}
+	err := relay.deviceAccess(r, func(deviceID uuid.UUID, session *screenSession, _ time.Time) error {
 		if !session.Active {
 			return screenEnded
 		}
-		if r.URL.Query().Get("watch") == "1" {
-			return nil
+		if session.InputStream {
+			return conflict("Aliran input sudah terbuka")
 		}
-		for len(session.Inputs) > 0 {
-			candidate := session.Inputs[0]
-			session.Inputs = session.Inputs[1:]
-			if now.Sub(candidate.QueuedAt) <= 3*time.Second {
-				input = &candidate
-				break
-			}
+		if session.Done == nil {
+			session.Done = make(chan struct{})
 		}
+		device, id, done = deviceID, session.ID, session.Done
+		session.InputStream = true
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	if input == nil {
-		w.WriteHeader(http.StatusNoContent)
-	} else {
-		writeJSON(w, http.StatusOK, input)
+	defer relay.withSession(device, id, func(session *screenSession, _ time.Time) error {
+		session.InputStream = false
+		return nil
+	})
+
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store, no-transform")
+	w.Header().Set("X-Accel-Buffering", "no")
+	writeEvent := func(event string) error {
+		return flushScreen(w, func() error { _, err := io.WriteString(w, event); return err })
 	}
-	return nil
+	if err := writeEvent(": connected\n\n"); err != nil {
+		return nil
+	}
+	ticker := time.NewTicker(4 * time.Second)
+	defer ticker.Stop()
+	for {
+		var input *screenInput
+		var ready <-chan struct{}
+		if err := relay.withSession(device, id, func(session *screenSession, now time.Time) error {
+			input = session.takeInput(now)
+			if input == nil {
+				ready = session.waitForInput()
+			}
+			return nil
+		}); err != nil {
+			return nil
+		}
+		if input != nil {
+			payload, err := json.Marshal(input)
+			if err != nil || writeEvent("data: "+string(payload)+"\n\n") != nil {
+				return nil
+			}
+			// A gesture already dispatched to AccessibilityService must finish before the next one.
+			// Privileged Tier 1 clients (pace=none) and real-time touch/text/keycode deliver immediately.
+			pace := r.URL.Query().Get("pace")
+			pause := 150 * time.Millisecond
+			if pace == "none" || input.Kind == "touch" || input.Kind == "text" || input.Kind == "keycode" {
+				pause = 0
+			} else if pace == "gesture" {
+				pause = 65 * time.Millisecond
+			}
+			if pace != "none" && input.Kind == "swipe" {
+				pause = max(pause, time.Duration(input.DurationMs)*time.Millisecond)
+			}
+			if pause <= 0 {
+				continue
+			}
+			timer := time.NewTimer(pause)
+			select {
+			case <-r.Context().Done():
+				timer.Stop()
+				return nil
+			case <-done:
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
+			continue
+		}
+		select {
+		case <-r.Context().Done():
+			return nil
+		case <-done:
+			return nil
+		case <-ready:
+		case <-ticker.C:
+			if err := writeEvent(": keepalive\n\n"); err != nil {
+				return nil
+			}
+		}
+	}
 }
 
 func (relay *screenRelay) stopWeb(w http.ResponseWriter, r *http.Request, actor user) error {
 	err := relay.webAccess(r, actor, func(device uuid.UUID, session *screenSession, now time.Time) error {
-		delete(relay.sessions, device)
+		relay.removeSession(device)
 		return recordAudit(r.Context(), relay.server.db, actor.ID, "SCREEN_STOPPED", "device", device.String(), M{"screenId": session.ID})
 	})
 	if err == nil || errors.Is(err, screenEnded) {
@@ -466,7 +711,7 @@ func (relay *screenRelay) device(r *http.Request) (uuid.UUID, error) {
 		return uuid.Nil, denied()
 	}
 	var expected string
-	err = relay.server.db.QueryRow(r.Context(), "SELECT device_token_hash FROM devices WHERE id=$1 AND revoked_at IS NULL", device).Scan(&expected)
+	err = relay.server.db.QueryRow(r.Context(), "SELECT device_token_hash FROM devices WHERE id=$1 AND revoked_at IS NULL AND NOT recovery_pending", device).Scan(&expected)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, denied()
 	}
@@ -488,8 +733,14 @@ func (relay *screenRelay) pending(w http.ResponseWriter, r *http.Request) error 
 	relay.mu.Lock()
 	now := relay.now()
 	relay.removeExpired(now)
-	if session := relay.sessions[device]; session != nil && !session.Active && now.Before(session.ViewerUntil) {
+	if session := relay.sessions[device]; session != nil && !session.Active && now.Before(session.ViewerUntil) && (!session.AndroidConsent || r.URL.Query().Get("androidConsent") == "1") {
 		response = M{"id": session.ID, "operator": session.Operator}
+		if session.AndroidConsent {
+			response["androidConsent"] = true
+			if session.AndroidControl {
+				response["androidControl"] = true
+			}
+		}
 		if r.URL.Query().Get("quality") == "1" {
 			response["quality"] = session.Quality
 		}
@@ -544,12 +795,19 @@ func (relay *screenRelay) start(w http.ResponseWriter, r *http.Request) error {
 		if !now.Before(session.ViewerUntil) {
 			return screenEnded
 		}
+		if session.AndroidConsent && r.URL.Query().Get("source") != "mediaProjection" {
+			return conflict("Sesi memerlukan persetujuan Android")
+		}
+		if session.AndroidControl && r.URL.Query().Get("touchReady") != "1" {
+			return conflict("Layanan kendali sentuh belum tersambung")
+		}
 		if options.Codec == "h264" && session.Codec != "h264" {
 			return conflict("Sesi tidak meminta H.264")
 		}
 		if err := recordAudit(r.Context(), relay.server.db, "", "SCREEN_STARTED", "device", device.String(), M{"screenId": session.ID}); err != nil {
 			return err
 		}
+		session.PathInput = r.URL.Query().Get("path") == "1"
 		session.Active = true
 		session.Codec = options.Codec
 		relay.expireFrame(device, session.ID)
@@ -615,11 +873,14 @@ func (relay *screenRelay) uploadVideo(w http.ResponseWriter, r *http.Request) er
 			}
 			session.Seq++
 			session.FrameAt = now
+			key := header[4] == 1
+			if key {
+				session.LatestVideoKey = packet
+			}
 			ch := session.VideoPackets
 			if ch == nil {
 				return nil
 			}
-			key := header[4] == 1
 			if session.DropUntilKey && !key {
 				return nil
 			}
@@ -720,7 +981,7 @@ func (relay *screenRelay) expireFrame(device, id uuid.UUID) {
 
 func (relay *screenRelay) stopDevice(w http.ResponseWriter, r *http.Request) error {
 	err := relay.deviceAccess(r, func(device uuid.UUID, session *screenSession, now time.Time) error {
-		delete(relay.sessions, device)
+		relay.removeSession(device)
 		return recordAudit(r.Context(), relay.server.db, "", "SCREEN_STOPPED", "device", device.String(), M{"screenId": session.ID})
 	})
 	if err == nil || errors.Is(err, screenEnded) {
@@ -728,4 +989,13 @@ func (relay *screenRelay) stopDevice(w http.ResponseWriter, r *http.Request) err
 		return nil
 	}
 	return err
+}
+
+func stringsContainsDisallowedControl(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return true
+		}
+	}
+	return false
 }

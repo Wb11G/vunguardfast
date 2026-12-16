@@ -1,6 +1,7 @@
 package com.vendguard.demo.xml
 
 import android.os.Bundle
+import com.vendguard.sdk.device.KioskHome
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
@@ -27,18 +28,34 @@ class MainActivity : AppCompatActivity() {
     private val app get() = application as DemoApplication
     private lateinit var status: TextView
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        KioskHome.applyPendingWake(this)
+    }
+
     override fun onResume() {
         super.onResume()
         app.mainVisible = true
+        if (!ScreenShareConsent.monitorActive) ScreenShareConsent.startBackgroundMonitoring(this)
         val enrolled = VendGuardEnrollment.load(this) != null
+        findViewById<TextView>(R.id.homeStatus).text = if (KioskHome.isDefault(this))
+            "VendGuard dipilih sebagai beranda Android. Gunakan pengaturan untuk menggantinya."
+        else "Khusus unit uji. Pilih VendGuard sebagai beranda agar aplikasi tampil saat Android siap. Pertahankan beranda toko jika memakai aplikasi vending lain."
         findViewById<TextView>(R.id.batteryStatus).text = when {
             !enrolled -> "Daftarkan perangkat sebelum mengatur layanan latar belakang."
             BackgroundReliability.isBatteryExempt(this) -> "Optimasi baterai: sudah dikecualikan"
             else -> "Optimasi baterai: belum dikecualikan. Android dapat membatasi koneksi."
         }
-        if (enrolled && !BackgroundReliability.requestOnce(this)) {
-            ScreenShareConsent.requestNotificationPermissionOnce(this)
-        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) ScreenShareConsent.prepareLocalPermissions(this)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, results)
+        ScreenShareConsent.continueLocalPermissions(this, requestCode)
     }
 
     override fun onPause() {
@@ -47,49 +64,55 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(R.style.Theme_VendGuardDemo)
         super.onCreate(savedInstanceState)
+        KioskHome.applyPendingWake(this)
         setContentView(R.layout.activity_main)
         status = findViewById(R.id.statusText)
-        val baseUrl = findViewById<EditText>(R.id.serverUrl)
+        val config = runCatching { serverConfig(BuildConfig.VG_BASE_URL) }.getOrNull()
+        val root = findViewById<View>(android.R.id.content)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        root.setBackgroundColor(0xff101579.toInt())
         val saveBaseUrl = findViewById<Button>(R.id.saveBaseUrlButton)
         val baseUrlMessage = findViewById<TextView>(R.id.baseUrlMessage)
-        VendGuardEnrollment.load(this)?.let {
-            baseUrl.setText(it.baseUrl)
-            ScreenShareConsent.startBackgroundMonitoring(this)
-        }
         saveBaseUrl.setOnClickListener {
-            val target = runCatching { serverConfig(baseUrl.text.toString()) }.getOrElse {
-                baseUrl.error = it.message
-                return@setOnClickListener
-            }
+            val target = config ?: return@setOnClickListener
             AlertDialog.Builder(this)
-                .setTitle("Ganti Base URL VendGuard?")
-                .setMessage("Gunakan alamat tepercaya untuk server VendGuard yang sama.\n\n${target.normalizedBaseUrl}")
+                .setTitle("Terapkan konfigurasi build?")
+                .setMessage("VendGuard akan memeriksa apakah server baru mengarah ke instalasi yang sama.")
                 .setNegativeButton("Batal", null)
                 .setPositiveButton("Periksa dan simpan") { _, _ ->
                     lifecycleScope.launch {
                         saveBaseUrl.isEnabled = false
-                        baseUrl.isEnabled = false
                         baseUrlMessage.visibility = View.VISIBLE
                         baseUrlMessage.text = "Memeriksa server…"
                         try {
                             val registration = VendGuardEnrollment(this@MainActivity, target).updateBaseUrl()
                             app.startAgent(registration)
                             ScreenShareConsent.startBackgroundMonitoring(this@MainActivity)
-                            baseUrl.setText(registration.baseUrl)
-                            baseUrlMessage.text = "Base URL tersimpan. Menghubungkan kembali perangkat."
+                            saveBaseUrl.visibility = View.GONE
+                            baseUrlMessage.text = "Konfigurasi tersimpan. Menghubungkan kembali perangkat."
                         } catch (cancelled: CancellationException) {
                             throw cancelled
                         } catch (failure: Exception) {
-                            baseUrlMessage.text = failure.message ?: "Base URL gagal disimpan."
+                            baseUrlMessage.text = "Konfigurasi gagal disimpan. Periksa koneksi."
                         } finally {
                             saveBaseUrl.isEnabled = true
-                            baseUrl.isEnabled = true
                         }
                     }
                 }.show()
         }
 
+        findViewById<Button>(R.id.homeSettingsButton).setOnClickListener {
+            if (!KioskHome.choose(this)) status.text = "Buka pilihan aplikasi beranda di pengaturan Android."
+        }
+        findViewById<Button>(R.id.notificationSettingsButton).setOnClickListener {
+            ScreenShareConsent.openNotificationSettings(this)
+        }
         findViewById<Button>(R.id.batterySettingsButton).setOnClickListener {
             if (VendGuardEnrollment.load(this) != null) {
                 BackgroundReliability.openBatterySettings(this)
@@ -118,11 +141,19 @@ class MainActivity : AppCompatActivity() {
                 if (details != null) diagnostics.requestRectangleOnScreen(android.graphics.Rect(0, 0, 1, 1))
             }
         }
+        lifecycleScope.launch {
+            app.homeRequests.collect { count ->
+                if (count > 0 && app.diagnostics.value == null) {
+                    status.requestRectangleOnScreen(android.graphics.Rect(0, 0, 1, 1))
+                }
+            }
+        }
         val navigation = findViewById<Button>(R.id.kioskNavigationButton)
         navigation.setOnClickListener { app.toggleNavigation() }
         lifecycleScope.launch { app.enrolled.collect {
             navigation.isEnabled = it
-            saveBaseUrl.visibility = if (it) View.VISIBLE else View.GONE
+            findViewById<Button>(R.id.homeSettingsButton).isEnabled = it
+            saveBaseUrl.visibility = if (it && config != null && VendGuardEnrollment.load(this@MainActivity)?.baseUrl != config.normalizedBaseUrl) View.VISIBLE else View.GONE
             findViewById<View>(R.id.enrollmentForm).visibility = if (it) View.GONE else View.VISIBLE
         } }
         lifecycleScope.launch {
@@ -131,16 +162,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.enrollButton).setOnClickListener {
-            val server = findViewById<EditText>(R.id.serverUrl).text.toString()
+        findViewById<Button>(R.id.enrollButton).setOnClickListener { button ->
+            val target = config ?: run {
+                status.text = "Konfigurasi server pada build belum valid."
+                return@setOnClickListener
+            }
             val code = findViewById<EditText>(R.id.enrollmentCode).text.toString()
             val name = findViewById<EditText>(R.id.machineName).text.toString()
+            button.isEnabled = false
             lifecycleScope.launch {
                 status.text = "Mendaftarkan..."
                 runCatching {
                     val enrollment = VendGuardEnrollment(
                         this@MainActivity,
-                        serverConfig(server),
+                        target,
                     )
                     val actions = buildSet {
                         add(VendGuardActionType.OPEN_MAINTENANCE)
@@ -152,14 +187,12 @@ class MainActivity : AppCompatActivity() {
                     enrollment.register(VendGuardProfile(name), code, actions)
                 }.onSuccess {
                     app.startAgent(VendGuardEnrollment.setKioskNavigation(this@MainActivity, true) ?: it)
-                    baseUrl.setText(it.baseUrl)
+                    findViewById<EditText>(R.id.enrollmentCode).text.clear()
                     ScreenShareConsent.startBackgroundMonitoring(this@MainActivity)
-                    if (!BackgroundReliability.requestOnce(this@MainActivity)) {
-                        ScreenShareConsent.requestNotificationPermissionOnce(this@MainActivity)
-                    }
-                    status.text = "Enrollment berhasil"
+                    status.text = "Pendaftaran berhasil"
                 }.onFailure {
-                    status.text = "Enrollment gagal: ${it.message}"
+                    button.isEnabled = true
+                    status.text = "Pendaftaran gagal. Periksa kode dan koneksi."
                 }
             }
         }
@@ -169,8 +202,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.telemetryButton).setOnClickListener {
             app.showDiagnostics()
         }
-        findViewById<Button>(R.id.storageHealthButton).setOnClickListener {
-            app.checkStorageHealth()
+        val storageStatus = findViewById<TextView>(R.id.storageHealthStatus)
+        lifecycleScope.launch {
+            app.storage.collect { value ->
+                storageStatus.text = if (value == null) "eMMC diperiksa otomatis setelah pendaftaran."
+                else "Kesehatan eMMC\nLife time A: " + (value.lifeTimeAUsedPercent?.let { "≈ $it%" } ?: "—") +
+                    " · Life time B: " + (value.lifeTimeBUsedPercent?.let { "≈ $it%" } ?: "—") +
+                    "\n" + value.detail
+            }
         }
         findViewById<Button>(R.id.shareButton).setOnClickListener {
             ScreenShareConsent.open(this)

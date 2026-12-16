@@ -8,6 +8,10 @@ val pilotUrl = if (pilot) providers.gradleProperty("vendguardPilotBaseUrl").orNu
 require(pilotUrl.none { it.isISOControl() }) { "vendguardPilotBaseUrl must be a single URL" }
 val pilotUrlLiteral = "\"" + pilotUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
+val serverUrl = providers.gradleProperty("vendguardBaseUrl").orElse("http://10.241.20.91:8180/").get()
+require(serverUrl.none { it.isISOControl() }) { "vendguardBaseUrl must be a single URL" }
+val serverLiteral = "\"" + serverUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "com.vendguard.demo.compose"
     compileSdk = 36
@@ -20,7 +24,7 @@ android {
         versionName = "2.0.0"
         manifestPlaceholders["vendguardDemoLabel"] = "VendGuard Compose Demo"
         buildConfigField("boolean", "VG_UI_PILOT", "false")
-        buildConfigField("String", "VG_PILOT_BASE_URL", "\"https://impromptu-resilient-army.ngrok-free.dev/\"")
+        buildConfigField("String", "VG_PILOT_BASE_URL", serverLiteral)
     }
 
     buildFeatures {

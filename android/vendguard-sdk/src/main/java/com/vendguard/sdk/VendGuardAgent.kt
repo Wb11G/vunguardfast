@@ -1,12 +1,22 @@
 package com.vendguard.sdk
 
+import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
+import android.os.PowerManager
+import android.provider.Settings
+import com.vendguard.sdk.device.KioskHome
+import com.vendguard.sdk.privileged.PrivilegedCaptureBridge
+import com.vendguard.sdk.screen.ScreenShareConsent
+import com.vendguard.sdk.screen.ScreenShareService
 import com.vendguard.sdk.internal.HttpClient
+import com.vendguard.sdk.device.DeviceOwnerRebooter
 import com.vendguard.sdk.model.ActionResultRequest
 import com.vendguard.sdk.model.HeartbeatRequest
 import com.vendguard.sdk.model.HeartbeatResponse
+import com.vendguard.sdk.model.RemoteReadiness
 import com.vendguard.sdk.model.VendGuardActionResult
 import com.vendguard.sdk.model.VendGuardActionType
 import com.vendguard.sdk.model.VendGuardConnectionState
@@ -14,6 +24,9 @@ import com.vendguard.sdk.model.VendGuardRegistration
 import com.vendguard.sdk.model.VendGuardMachineTelemetry
 import com.vendguard.sdk.model.VendGuardStorageDiagnostic
 import com.vendguard.sdk.model.VendGuardRemoteAction
+import com.vendguard.sdk.screen.BackgroundReliability
+import com.vendguard.sdk.screen.ScreenInputService
+import com.vendguard.sdk.screen.ScreenRequestMonitorService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +41,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+enum class KioskView { HOME, SETUP, SUPPORT, DIAGNOSTICS, MAINTENANCE, BACKGROUND }
+
 typealias VendGuardActionHandler = suspend (VendGuardRemoteAction) -> VendGuardActionResult
 
 class VendGuardAgent(
@@ -35,14 +50,18 @@ class VendGuardAgent(
     private val registration: VendGuardRegistration,
     private val handlers: Map<VendGuardActionType, VendGuardActionHandler>,
 ) {
-    private val telemetry = VendGuardTelemetryCollector(context.applicationContext)
+    private val appContext = context.applicationContext
+    private val telemetry = VendGuardTelemetryCollector(appContext)
     private val http = HttpClient(registration.baseUrl)
     private val actionHttp = HttpClient(registration.baseUrl, timeoutSeconds = 4, retry = false)
     private val json = Json { ignoreUnknownKeys = false }
     private var job: Job? = null
+    @Volatile private var confirmedRoot: Boolean? = null
     @Volatile private var latestMachineTelemetry: VendGuardMachineTelemetry? = null
     private val mutableConnection = MutableStateFlow(VendGuardConnectionState.STOPPED)
     val connection: StateFlow<VendGuardConnectionState> = mutableConnection.asStateFlow()
+    private val mutableStorage = MutableStateFlow<VendGuardStorageDiagnostic?>(null)
+    val storageHealth: StateFlow<VendGuardStorageDiagnostic?> = mutableStorage.asStateFlow()
 
     init {
         require(handlers.keys.containsAll(registration.allowedActions)) {
@@ -50,10 +69,16 @@ class VendGuardAgent(
         }
     }
 
+    /** The host supplies a screen name on the main thread, never pixels or form values. */
+    var currentView: (() -> KioskView)? = null
+
     fun start(scope: CoroutineScope) {
         if (job?.isActive == true) return
         job = scope.launch(Dispatchers.IO) {
+            launch { monitorStorageHealth() }
             var backoffSeconds = 2L
+            var readinessSupported = false
+            var recoveryV2 = false
             while (isActive) {
                 try {
                     mutableConnection.value = VendGuardConnectionState.CONNECTING
@@ -64,29 +89,85 @@ class VendGuardAgent(
                         allowedActions = registration.allowedActions.sortedBy { it.name },
                         telemetry = telemetry.collect(),
                         machineTelemetry = latestMachineTelemetry,
+                        remoteReadiness = if (readinessSupported) try {
+                            readiness(recoveryV2)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null // A failed device probe must not block heartbeats or app commands.
+                        } else null,
                     )
                     val response = json.decodeFromString<HeartbeatResponse>(
                         http.post(
                             "/api/v1/device/heartbeat",
                             json.encodeToString(heartbeat),
-                            authHeaders() + ("X-VendGuard-Action-Poll" to "1"),
+                            authHeaders() + mapOf("X-VendGuard-Action-Poll" to "1", "X-VendGuard-Remote-Readiness" to "1",
+                                "X-VendGuard-Recovery" to "2"),
                         ),
                     )
+                    val initialReport = response.supportsRemoteReadiness && !readinessSupported
+                    readinessSupported = response.supportsRemoteReadiness
+                    recoveryV2 = response.supportsRecoveryV2
                     mutableConnection.value = VendGuardConnectionState.ONLINE
                     val heartbeatAt = SystemClock.elapsedRealtime()
                     response.action?.let { execute(it) }
                     backoffSeconds = 2
+                    if (initialReport || response.action != null) {
+                        delay(2_000)
+                        continue
+                    }
                     val nextHeartbeat = heartbeatAt + response.nextHeartbeatSeconds.coerceIn(15, 120) * 1_000
                     waitForHeartbeat(nextHeartbeat, response.nextActionPollSeconds)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
+                    readinessSupported = false
                     mutableConnection.value = VendGuardConnectionState.BACKING_OFF
                     delay(backoffSeconds * 1_000)
                     backoffSeconds = (backoffSeconds * 2).coerceAtMost(60)
                 }
             }
         }
+    }
+
+    private suspend fun readiness(extended: Boolean): RemoteReadiness {
+        val manager = appContext.getSystemService(NotificationManager::class.java)
+        val lock = appContext.getSystemService(KeyguardManager::class.java)
+        val isDeviceOwner = DeviceOwnerRebooter(appContext).isSupported()
+        val touchEnabled = ScreenInputService.isEnabled(appContext)
+        val touchReady = ScreenInputService.isReady()
+        val rootReady = PrivilegedCaptureBridge.isRootReady(appContext)
+        val hasRoot = if (rootReady || confirmedRoot == true) true else confirmedRoot
+        val tier = when {
+            rootReady -> "PRIVILEGED_ROOT"
+            touchEnabled && touchReady && (Build.VERSION.SDK_INT < 29 || isDeviceOwner ||
+                (Build.VERSION.SDK_INT < 34 && Settings.canDrawOverlays(appContext))) -> "AUTO_CONSENT"
+            else -> "ANDROID_CONSENT"
+        }
+        val basic = RemoteReadiness(
+            apiLevel = Build.VERSION.SDK_INT,
+            deviceOwner = isDeviceOwner,
+            touchEnabled = touchEnabled,
+            batteryExempt = BackgroundReliability.isBatteryExempt(appContext),
+            notificationsEnabled = manager.areNotificationsEnabled(),
+            monitorRunning = ScreenRequestMonitorService.running,
+            deviceLocked = lock.isDeviceLocked || lock.isKeyguardLocked,
+        )
+        if (!extended) return basic
+        val now = SystemClock.elapsedRealtime()
+        return basic.copy(
+            captureTier = tier,
+            hasRoot = hasRoot,
+            homeSelected = KioskHome.isDefault(appContext),
+            screenInteractive = appContext.getSystemService(PowerManager::class.java).isInteractive,
+            touchReady = touchReady,
+            requestNotifications = ScreenRequestMonitorService.channelOpen(manager, ScreenRequestMonitorService.REQUEST_CHANNEL),
+            sessionNotifications = ScreenRequestMonitorService.channelOpen(manager, ScreenShareService.CHANNEL),
+            pollAgeSeconds = ScreenRequestMonitorService.pollAgeSeconds(now),
+            uptimeSeconds = now / 1_000,
+            sharing = ScreenShareConsent.sharingActive,
+            hostView = withContext(Dispatchers.Main.immediate) { currentView?.invoke()?.name },
+        )
     }
 
     private suspend fun waitForHeartbeat(nextHeartbeat: Long, pollSeconds: Long?) {
@@ -96,7 +177,11 @@ class VendGuardAgent(
                 delay(pollMillis)
                 try {
                     val payload = actionHttp.post("/api/v1/device/actions/poll", "{}", authHeaders())
-                    if (payload.isNotBlank()) execute(json.decodeFromString<VendGuardRemoteAction>(payload))
+                    if (payload.isNotBlank()) {
+                        execute(json.decodeFromString<VendGuardRemoteAction>(payload))
+                        delay(500) // Report the resulting host state without waiting 30 seconds.
+                        return
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -121,9 +206,31 @@ class VendGuardAgent(
         latestMachineTelemetry = value
     }
 
+    private suspend fun monitorStorageHealth() {
+        val collector = VendGuardStorageHealthCollector()
+        while (kotlin.coroutines.coroutineContext.isActive) {
+            val result = collector.collectAutomatically()
+            mutableStorage.value = result
+            val sent = try {
+                http.post("/api/v1/device/diagnostics/storage", json.encodeToString(result), authHeaders())
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: java.io.IOException) {
+                false
+            }
+            delay(if (sent) 24 * 60 * 60 * 1_000L else 15 * 60 * 1_000L)
+        }
+    }
+
     /** Call only after an operator taps diagnostics; this may show the device's root manager prompt. */
     suspend fun checkAndUploadStorageHealth(): VendGuardStorageDiagnostic {
         val result = withContext(Dispatchers.IO) { VendGuardStorageHealthCollector().collect() }
+        // Only report positive evidence from a locally requested, authorized diagnostic.
+        if (result.source == "SYSFS_ROOT") {
+            confirmedRoot = true
+            PrivilegedCaptureBridge.markRootConfirmed(appContext, true)
+        }
         http.post("/api/v1/device/diagnostics/storage", json.encodeToString(result), authHeaders())
         return result
     }

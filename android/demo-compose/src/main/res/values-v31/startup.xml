@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.VendGuardCompose.Startup" parent="Theme.VendGuardCompose">
+        <item name="android:windowSplashScreenBackground">@android:color/white</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/vg_fastmart_splash_icon</item>
+    </style>
+</resources>

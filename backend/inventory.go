@@ -188,32 +188,42 @@ func (s *server) createLocation(w http.ResponseWriter, r *http.Request, actor us
 func (s *server) createEnrollment(w http.ResponseWriter, r *http.Request, actor user) error {
 	in := struct {
 		LocationID string `json:"locationId"`
+		Unassigned bool   `json:"unassigned"`
 		ExpiresAt  time.Time
 		MaxUses    int
 	}{MaxUses: 1}
 	if err := readJSON(w, r, &in); err != nil {
 		return err
 	}
-	location, err := uuid.Parse(in.LocationID)
-	if err != nil || !in.ExpiresAt.After(time.Now()) || in.MaxUses < 1 || in.MaxUses > 1000 {
+	if in.Unassigned {
+		if in.LocationID != "" || in.MaxUses != 1 {
+			return invalid("Kode setup awal hanya untuk satu perangkat tanpa lokasi")
+		}
+	} else if _, err := uuid.Parse(in.LocationID); err != nil {
+		return invalid("Pilih lokasi atau gunakan setup awal")
+	}
+	if !in.ExpiresAt.After(time.Now()) || in.MaxUses < 1 || in.MaxUses > 1000 {
 		return invalid("Periksa lokasi, waktu kedaluwarsa, dan kuota 1–1000")
 	}
 	code, id := "VG-"+randomSecret(24), uuid.NewString()
 	ctx := r.Context()
-	err = transaction(ctx, s.db, func(tx pgx.Tx) error {
+	err := transaction(ctx, s.db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO enrollment_codes(id,location_id,code_hash,expires_at,max_uses,created_by)
-			VALUES($1,$2,$3,$4,$5,$6)`, id, location, hashSecret(code), in.ExpiresAt, in.MaxUses, actor.ID); err != nil {
+			VALUES($1,NULLIF($2,'')::uuid,$3,$4,$5,$6)`, id, in.LocationID, hashSecret(code), in.ExpiresAt, in.MaxUses, actor.ID); err != nil {
 			return err
 		}
-		return recordAudit(ctx, tx, actor.ID, "ENROLLMENT_CODE_CREATED", "location", location.String(), nil)
+		if in.Unassigned {
+			return recordAudit(ctx, tx, actor.ID, "SETUP_CODE_CREATED", "enrollment_code", id, nil)
+		}
+		return recordAudit(ctx, tx, actor.ID, "ENROLLMENT_CODE_CREATED", "location", in.LocationID, nil)
 	})
 	if err == nil {
-		writeJSON(w, 201, M{"id": id, "code": code, "locationId": location, "expiresAt": in.ExpiresAt.UTC(), "maxUses": in.MaxUses})
+		writeJSON(w, 201, M{"id": id, "code": code, "locationId": in.LocationID, "expiresAt": in.ExpiresAt.UTC(), "maxUses": in.MaxUses})
 	}
 	return err
 }
 
-func (s *server) createRecoveryCode(w http.ResponseWriter, r *http.Request, actor user) error {
+func (s *server) createRecoveryCode(w http.ResponseWriter, r *http.Request, actor user, endScreen func(uuid.UUID)) error {
 	if err := readJSON(w, r, &struct{}{}); err != nil {
 		return err
 	}
@@ -224,8 +234,9 @@ func (s *server) createRecoveryCode(w http.ResponseWriter, r *http.Request, acto
 	code, codeID := "VG-"+randomSecret(24), uuid.NewString()
 	ctx := r.Context()
 	var location string
+	var expiresAt time.Time
 	err = transaction(ctx, s.db, func(tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `SELECT location_id::text FROM devices WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, id).Scan(&location); errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(location_id::text,'') FROM devices WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, id).Scan(&location); errors.Is(err, pgx.ErrNoRows) {
 			return missing("Perangkat tidak ditemukan atau sudah dinonaktifkan")
 		} else if err != nil {
 			return err
@@ -234,17 +245,23 @@ func (s *server) createRecoveryCode(w http.ResponseWriter, r *http.Request, acto
 		if _, err := tx.Exec(ctx, `UPDATE enrollment_codes SET revoked_at=now() WHERE target_device_id=$1 AND used_count=0 AND revoked_at IS NULL`, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE devices SET recovery_pending=true WHERE id=$1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE devices SET recovery_pending=true,remote_readiness=NULL WHERE id=$1`, id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO enrollment_codes(id,location_id,code_hash,expires_at,max_uses,created_by,target_device_id)
-			VALUES($1,$2,$3,now()+interval '30 minutes',1,$4,$5)`, codeID, location, hashSecret(code), actor.ID, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE device_actions SET status='EXPIRED',completed_at=now(),result_message='Pemulihan perangkat dimulai'
+			WHERE device_id=$1 AND status IN ('PENDING','DELIVERED')`, id); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `INSERT INTO enrollment_codes(id,location_id,code_hash,expires_at,max_uses,created_by,target_device_id)
+			VALUES($1,NULLIF($2,'')::uuid,$3,now()+interval '30 minutes',1,$4,$5) RETURNING expires_at`, codeID, location, hashSecret(code), actor.ID, id).
+			Scan(&expiresAt); err != nil {
 			return err
 		}
 		return recordAudit(ctx, tx, actor.ID, "DEVICE_RECOVERY_CODE_CREATED", "device", id.String(), nil)
 	})
 	if err == nil {
-		writeJSON(w, 201, M{"id": codeID, "code": code, "locationId": location, "expiresAt": time.Now().UTC().Add(30 * time.Minute), "maxUses": 1})
+		endScreen(id)
+		writeJSON(w, 201, M{"id": codeID, "code": code, "locationId": location, "expiresAt": expiresAt.UTC(), "maxUses": 1})
 	}
 	return err
 }
@@ -254,4 +271,49 @@ func (s *server) audit(w http.ResponseWriter, r *http.Request, _ user) error {
 		'action',a.action,'targetType',a.target_type,'targetId',a.target_id,
 		'details',a.details::text,'createdAt',a.created_at)) FROM audit_logs a
 		LEFT JOIN users u ON u.id=a.actor_user_id ORDER BY a.created_at DESC,a.id DESC LIMIT 200`)
+}
+
+// assignLocation only places a previously unassigned device. Concurrent
+// assignments and recovery issuance serialize on the same device row.
+func (s *server) assignLocation(w http.ResponseWriter, r *http.Request, actor user) error {
+	var in struct {
+		LocationID string `json:"locationId"`
+	}
+	if err := readJSON(w, r, &in); err != nil {
+		return err
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		return invalid("ID perangkat tidak valid")
+	}
+	location, err := uuid.Parse(in.LocationID)
+	if err != nil {
+		return invalid("Pilih lokasi yang valid")
+	}
+	ctx := r.Context()
+	err = transaction(ctx, s.db, func(tx pgx.Tx) error {
+		var assigned, recovering bool
+		err := tx.QueryRow(ctx, `SELECT location_id IS NOT NULL,recovery_pending FROM devices
+            WHERE id=$1 AND revoked_at IS NULL FOR UPDATE`, id).Scan(&assigned, &recovering)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return missing("Perangkat tidak ditemukan")
+		}
+		if err != nil {
+			return err
+		}
+		if assigned {
+			return conflict("Mesin sudah ditempatkan. Segarkan daftar.")
+		}
+		if recovering {
+			return conflict("Selesaikan pemulihan perangkat sebelum penempatan.")
+		}
+		if _, err := tx.Exec(ctx, "UPDATE devices SET location_id=$2 WHERE id=$1", id, location); err != nil {
+			return err
+		}
+		return recordAudit(ctx, tx, actor.ID, "DEVICE_LOCATION_ASSIGNED", "device", id.String(), M{"locationId": location})
+	})
+	if err == nil {
+		w.WriteHeader(http.StatusNoContent)
+	}
+	return err
 }

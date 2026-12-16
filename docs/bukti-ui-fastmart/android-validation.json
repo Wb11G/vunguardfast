@@ -1,0 +1,15 @@
+{
+  "requests": {
+    "POST /api/v1/device/heartbeat": 2,
+    "GET /api/v1/device/screen/request": 26,
+    "POST /api/v1/device/actions/poll": 4
+  },
+  "nativeChecks": [
+    "Existing device heartbeat on local fixture after upgrade",
+    "Dukungan retained on night mode change"
+  ],
+  "model": "sdk_gphone64_x86_64",
+  "android": "13",
+  "api": "33",
+  "appearance": "Night mode: yes"
+}

@@ -66,6 +66,29 @@ internal data class HeartbeatRequest(
     val allowedActions: List<VendGuardActionType>,
     val telemetry: VendGuardTelemetry,
     val machineTelemetry: VendGuardMachineTelemetry? = null,
+    val remoteReadiness: RemoteReadiness? = null,
+)
+
+@Serializable
+internal data class RemoteReadiness(
+    val apiLevel: Int,
+    val deviceOwner: Boolean,
+    val touchEnabled: Boolean,
+    val batteryExempt: Boolean,
+    val notificationsEnabled: Boolean,
+    val monitorRunning: Boolean,
+    val deviceLocked: Boolean,
+    val captureTier: String? = null,
+    val hasRoot: Boolean? = null,
+    val homeSelected: Boolean? = null,
+    val screenInteractive: Boolean? = null,
+    val touchReady: Boolean? = null,
+    val requestNotifications: Boolean? = null,
+    val sessionNotifications: Boolean? = null,
+    val pollAgeSeconds: Long? = null,
+    val uptimeSeconds: Long? = null,
+    val sharing: Boolean? = null,
+    val hostView: String? = null,
 )
 
 @Serializable
@@ -77,6 +100,8 @@ internal data class HeartbeatResponse(
     val nextHeartbeatSeconds: Long,
     val action: VendGuardRemoteAction? = null,
     val nextActionPollSeconds: Long? = null,
+    val supportsRemoteReadiness: Boolean = false,
+    val supportsRecoveryV2: Boolean = false,
 )
 
 @Serializable

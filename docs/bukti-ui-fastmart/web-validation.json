@@ -1,0 +1,526 @@
+{
+  "armada": {
+    "vw": 1440,
+    "sw": 1440,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Armada",
+    "unnamed": [],
+    "domContentLoadedMs": 301,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 950,
+        "scroll": 207,
+        "visible": 207
+      },
+      ".account": {
+        "x": 15,
+        "y": 828,
+        "w": 177,
+        "h": 100,
+        "scroll": 177,
+        "visible": 177
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "filter-location": true,
+  "offline": true,
+  "tablet": {
+    "vw": 768,
+    "sw": 768,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Armada",
+    "unnamed": [],
+    "domContentLoadedMs": 77,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 768,
+        "h": 57,
+        "scroll": 768,
+        "visible": 768
+      },
+      ".account": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "armada-mobile": {
+    "vw": 390,
+    "sw": 390,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Armada",
+    "unnamed": [],
+    "domContentLoadedMs": 77,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 390,
+        "h": 57,
+        "scroll": 390,
+        "visible": 390
+      },
+      ".account": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "menu": true,
+  "ringkasan": {
+    "vw": 1440,
+    "sw": 1440,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "VM-0121",
+    "unnamed": [],
+    "domContentLoadedMs": 234,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 960,
+        "scroll": 207,
+        "visible": 207
+      },
+      ".account": {
+        "x": 15,
+        "y": 838,
+        "w": 177,
+        "h": 100,
+        "scroll": 177,
+        "visible": 177
+      },
+      ".phoneControls": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".remoteTools": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".tableWrap": null
+    }
+  },
+  "remote": {
+    "vw": 1440,
+    "sw": 1425,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "VM-0121",
+    "unnamed": [],
+    "domContentLoadedMs": 234,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 960,
+        "scroll": 207,
+        "visible": 207
+      },
+      ".account": {
+        "x": 15,
+        "y": 838,
+        "w": 177,
+        "h": 100,
+        "scroll": 177,
+        "visible": 177
+      },
+      ".phoneControls": {
+        "x": 248,
+        "y": 870,
+        "w": 732,
+        "h": 74,
+        "scroll": 732,
+        "visible": 732
+      },
+      ".remoteTools": {
+        "x": 998,
+        "y": 233,
+        "w": 387,
+        "h": 764,
+        "scroll": 385,
+        "visible": 385
+      },
+      ".tableWrap": null
+    }
+  },
+  "quality": true,
+  "request": true,
+  "telemetri": {
+    "vw": 1440,
+    "sw": 1440,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "VM-0121",
+    "unnamed": [],
+    "domContentLoadedMs": 234,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 960,
+        "scroll": 207,
+        "visible": 207
+      },
+      ".account": {
+        "x": 15,
+        "y": 838,
+        "w": 177,
+        "h": 100,
+        "scroll": 177,
+        "visible": 177
+      },
+      ".phoneControls": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".remoteTools": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".tableWrap": null
+    }
+  },
+  "session-kept": true,
+  "stop": true,
+  "remote-mobile": {
+    "vw": 390,
+    "sw": 375,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "VM-0121",
+    "unnamed": [],
+    "domContentLoadedMs": 234,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 375,
+        "h": 57,
+        "scroll": 375,
+        "visible": 375
+      },
+      ".account": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".phoneControls": {
+        "x": 14,
+        "y": 881,
+        "w": 347,
+        "h": 130,
+        "scroll": 347,
+        "visible": 347
+      },
+      ".remoteTools": {
+        "x": 14,
+        "y": 1029,
+        "w": 347,
+        "h": 799,
+        "scroll": 345,
+        "visible": 345
+      },
+      ".tableWrap": null
+    }
+  },
+  "inventory": {
+    "vw": 1366,
+    "sw": 1351,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Toko dan lokasi",
+    "unnamed": [],
+    "domContentLoadedMs": 59,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 900,
+        "scroll": 207,
+        "visible": 207
+      },
+      ".account": {
+        "x": 15,
+        "y": 778,
+        "w": 177,
+        "h": 100,
+        "scroll": 177,
+        "visible": 177
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "inventory-mobile": {
+    "vw": 360,
+    "sw": 345,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Toko dan lokasi",
+    "unnamed": [],
+    "domContentLoadedMs": 59,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 345,
+        "h": 57,
+        "scroll": 345,
+        "visible": 345
+      },
+      ".account": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "users": {
+    "vw": 1366,
+    "sw": 1366,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Akun operator",
+    "unnamed": [],
+    "domContentLoadedMs": 106,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 900,
+        "scroll": 207,
+        "visible": 207
+      },
+      ".account": {
+        "x": 15,
+        "y": 778,
+        "w": 177,
+        "h": 100,
+        "scroll": 177,
+        "visible": 177
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "users-mobile": {
+    "vw": 360,
+    "sw": 345,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Akun operator",
+    "unnamed": [],
+    "domContentLoadedMs": 106,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 345,
+        "h": 57,
+        "scroll": 345,
+        "visible": 345
+      },
+      ".account": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "audit": {
+    "vw": 1366,
+    "sw": 1366,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Jejak audit",
+    "unnamed": [],
+    "domContentLoadedMs": 100,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 208,
+        "h": 900,
+        "scroll": 207,
+        "visible": 207
+      },
+      ".account": {
+        "x": 15,
+        "y": 778,
+        "w": 177,
+        "h": 100,
+        "scroll": 177,
+        "visible": 177
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": {
+        "x": 248,
+        "y": 151,
+        "w": 1078,
+        "h": 116,
+        "scroll": 1076,
+        "visible": 1076
+      }
+    }
+  },
+  "audit-mobile": {
+    "vw": 360,
+    "sw": 360,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Jejak audit",
+    "unnamed": [],
+    "domContentLoadedMs": 100,
+    "boxes": {
+      ".sidebar": {
+        "x": 0,
+        "y": 0,
+        "w": 360,
+        "h": 57,
+        "scroll": 360,
+        "visible": 360
+      },
+      ".account": {
+        "x": 0,
+        "y": 0,
+        "w": 0,
+        "h": 0,
+        "scroll": 0,
+        "visible": 0
+      },
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": {
+        "x": 14,
+        "y": 168,
+        "w": 332,
+        "h": 206,
+        "scroll": 330,
+        "visible": 330
+      }
+    }
+  },
+  "login": {
+    "vw": 1366,
+    "sw": 1366,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Masuk ke konsol armada",
+    "unnamed": [],
+    "domContentLoadedMs": 118,
+    "boxes": {
+      ".sidebar": null,
+      ".account": null,
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "login-mobile": {
+    "vw": 360,
+    "sw": 360,
+    "prefersDark": false,
+    "color": "rgb(255, 255, 255)",
+    "content": "Masuk ke konsol armada",
+    "unnamed": [],
+    "domContentLoadedMs": 118,
+    "boxes": {
+      ".sidebar": null,
+      ".account": null,
+      ".phoneControls": null,
+      ".remoteTools": null,
+      ".tableWrap": null
+    }
+  },
+  "viewer": true,
+  "fleet-width-320": true,
+  "fleet-width-360": true,
+  "fleet-width-390": true,
+  "fleet-width-640": true,
+  "fleet-width-641": true,
+  "fleet-width-768": true,
+  "fleet-width-801": true,
+  "fleet-width-901": true,
+  "fleet-width-1001": true,
+  "fleet-width-1180": true,
+  "fleet-width-1366": true,
+  "requests": {
+    "GET /me": 18,
+    "GET /devices": 13,
+    "GET /devices/a1000000-0000-4000-8000-000000000001": 2,
+    "GET /devices/a1000000-0000-4000-8000-000000000001/scrcpy": 1,
+    "POST /devices/a1000000-0000-4000-8000-000000000001/screen": 1,
+    "GET /devices/a1000000-0000-4000-8000-000000000001/screen/a2000000-0000-4000-8000-000000000001": 2,
+    "POST /devices/a1000000-0000-4000-8000-000000000001/screen/a2000000-0000-4000-8000-000000000001/stop": 1,
+    "GET /stores": 1,
+    "GET /locations": 1,
+    "GET /users": 1,
+    "GET /audit": 1
+  }
+}

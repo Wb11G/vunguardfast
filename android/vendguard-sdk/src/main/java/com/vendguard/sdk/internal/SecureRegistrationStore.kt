@@ -26,6 +26,8 @@ internal class SecureRegistrationStore(context: Context) {
         preferences.edit().putString("registration", Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
     }
 
+    fun hasSavedRegistration(): Boolean = preferences.contains("registration")
+
     fun load(): VendGuardRegistration? {
         val encoded = preferences.getString("registration", null) ?: return null
         return runCatching {
@@ -34,21 +36,19 @@ internal class SecureRegistrationStore(context: Context) {
             val iv = packed.copyOfRange(0, 12)
             val ciphertext = packed.copyOfRange(12, packed.size)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+            cipher.init(Cipher.DECRYPT_MODE, key(create = false), GCMParameterSpec(128, iv))
             json.decodeFromString<VendGuardRegistration>(cipher.doFinal(ciphertext).toString(Charsets.UTF_8))
-        }.getOrElse {
-            preferences.edit().remove("registration").apply()
-            null
-        }
+        }.getOrNull() // Keystore may be temporarily unavailable after boot. Never erase on read.
     }
 
     fun clear() {
         preferences.edit().clear().apply()
     }
 
-    private fun key(): SecretKey {
+    private fun key(create: Boolean = true): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        check(create) { "Kunci registrasi belum tersedia" }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         generator.init(
             KeyGenParameterSpec.Builder(

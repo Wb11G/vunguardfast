@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/binary"
@@ -148,6 +149,10 @@ func exerciseFleet(t *testing.T, legacy bool) {
 		if len(fastPoll) > 0 && fastPoll[0] {
 			r.Header.Set(actionPollHeader, "1")
 		}
+		if len(fastPoll) > 1 && fastPoll[1] {
+			r.Header.Set("X-VendGuard-Remote-Readiness", "1")
+			r.Header.Set("X-VendGuard-Recovery", "2")
+		}
 		w := httptest.NewRecorder()
 		api.ServeHTTP(w, r)
 		if w.Code != want {
@@ -235,7 +240,7 @@ func exerciseFleet(t *testing.T, legacy bool) {
 		t.Fatal("sesi harus menunggu perangkat")
 	}
 	req("POST", deviceScreen+"/frame", nil, key, did, 409)
-	req("POST", deviceScreen+"/start", nil, key, did, 204)
+	req("POST", deviceScreen+"/start?path=1", nil, key, did, 204)
 	req("GET", webScreen+"/frame", nil, token, "", 204)
 	var jpegBody bytes.Buffer
 	if err := jpeg.Encode(&jpegBody, image.NewRGBA(image.Rect(0, 0, 5, 5)), nil); err != nil {
@@ -317,13 +322,108 @@ func exerciseFleet(t *testing.T, legacy bool) {
 		t.Fatal("input layar tidak terkirim")
 	}
 	req("GET", deviceScreen+"/input", nil, key, did, 204)
+	drag := M{"kind": "swipe", "x": 0.2, "y": 0.3, "endX": 0.7, "endY": 0.8, "durationMs": 500}
+	drag["points"] = []M{{"x": -0.1, "y": 0.4}}
+	req("POST", webScreen+"/input", drag, token, "", 400)
+	drag["points"] = make([]M, 33)
+	req("POST", webScreen+"/input", drag, token, "", 400)
+	drag["points"] = []M{{"x": 0.5, "y": 0.4}}
+	req("POST", webScreen+"/input", drag, viewer, "", 403)
+	req("POST", webScreen+"/input", drag, token, "", 202)
+	pathInput := req("GET", deviceScreen+"/input", nil, key, did, 200)
+	if !strings.Contains(string(pathInput["points"]), "0.5") {
+		t.Fatal("missing drag path")
+	}
+	longPoll := httptest.NewRequest("GET", deviceScreen+"/input?wait=1", nil)
+	longPoll.Header.Set("Authorization", "Bearer "+key)
+	longPoll.Header.Set("X-Device-Id", did)
+	inputResult := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		recorder := httptest.NewRecorder()
+		api.ServeHTTP(recorder, longPoll)
+		inputResult <- recorder
+	}()
+	req("POST", webScreen+"/input", input, token, "", 202)
+	select {
+	case result := <-inputResult:
+		if result.Code != 200 || !strings.Contains(result.Body.String(), "tap") {
+			t.Fatalf("long poll input: %d, %s", result.Code, result.Body.String())
+		}
+	case <-time.After(2 * screenInputWait):
+		t.Fatal("long poll tidak menerima input")
+	}
 	req("POST", webScreen+"/input", M{"kind": "key", "key": "SHELL"}, token, "", 400)
 	req("POST", webScreen+"/input", M{"kind": "key", "key": "HOME", "x": 0.5}, token, "", 400)
 	req("POST", webScreen+"/input", M{"kind": "key", "key": "HOME"}, token, "", 202)
 	if received := req("GET", deviceScreen+"/input", nil, key, did, 200); field(received, "key") != "HOME" {
 		t.Fatal("tombol perangkat tidak terkirim")
 	}
+	inputServer := httptest.NewServer(api)
+	defer inputServer.Close()
+	inputCtx, cancelInput := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelInput()
+	inputStreamRequest, err := http.NewRequestWithContext(inputCtx, "GET", inputServer.URL+deviceScreen+"/input/stream", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inputStreamRequest.Header.Set("Authorization", "Bearer "+key)
+	inputStreamRequest.Header.Set("X-Device-Id", did)
+	req("GET", deviceScreen+"/input/stream", nil, "wrong-token", did, 401)
+	inputStream, err := inputServer.Client().Do(inputStreamRequest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inputStream.Body.Close()
+	if inputStream.StatusCode != 200 || !strings.HasPrefix(inputStream.Header.Get("Content-Type"), "text/event-stream") {
+		t.Fatalf("stream input tidak aktif: %d, %s", inputStream.StatusCode, inputStream.Header.Get("Content-Type"))
+	}
+	req("GET", deviceScreen+"/input/stream", nil, key, did, 409)
+	inputStreamReader := bufio.NewReader(inputStream.Body)
+	for _, want := range []string{": connected\n", "\n"} {
+		if line, err := inputStreamReader.ReadString('\n'); err != nil || line != want {
+			t.Fatalf("pembuka SSE: %q, %v", line, err)
+		}
+	}
+	req("POST", webScreen+"/input", input, token, "", 202)
+	line, err := inputStreamReader.ReadString('\n')
+	if err != nil || !strings.HasPrefix(line, "data: ") || !strings.Contains(line, `"kind":"tap"`) {
+		t.Fatalf("input SSE tidak diterima: %q, %v", line, err)
+	}
+	if _, err := inputStreamReader.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	req("POST", webScreen+"/input", M{"kind": "touch", "action": "bad", "x": 0.5, "y": 0.5}, token, "", 400)
+	req("POST", webScreen+"/input", M{"kind": "keycode", "keyCode": "KEYCODE_BAD"}, token, "", 400)
+	req("POST", webScreen+"/input", M{"kind": "text", "text": ""}, token, "", 400)
+	req("POST", webScreen+"/input", M{"kind": "touch", "action": "down", "x": 0.4, "y": 0.5}, token, "", 202)
+	if touchLine, err := inputStreamReader.ReadString('\n'); err != nil || !strings.Contains(touchLine, `"kind":"touch"`) {
+		t.Fatalf("touch SSE tidak diterima: %q, %v", touchLine, err)
+	}
+	if _, err := inputStreamReader.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	req("POST", webScreen+"/input", M{"kind": "text", "text": "rahasia-123"}, token, "", 202)
+	if textLine, err := inputStreamReader.ReadString('\n'); err != nil || !strings.Contains(textLine, `"text":"rahasia-123"`) {
+		t.Fatalf("text SSE tidak diterima: %q, %v", textLine, err)
+	}
+	if _, err := inputStreamReader.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	req("POST", webScreen+"/input", M{"kind": "keycode", "keyCode": "KEYCODE_ENTER"}, token, "", 202)
+	if keyLine, err := inputStreamReader.ReadString('\n'); err != nil || !strings.Contains(keyLine, `"keyCode":"KEYCODE_ENTER"`) {
+		t.Fatalf("keycode SSE tidak diterima: %q, %v", keyLine, err)
+	}
+	if _, err := inputStreamReader.ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	var leaked int
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE details::text LIKE '%rahasia-123%'").Scan(&leaked); err != nil || leaked != 0 {
+		t.Fatalf("teks input tidak boleh masuk audit_logs: %d, %v", leaked, err)
+	}
 	req("POST", webScreen+"/stop", nil, token, "", 204)
+	if tail, err := io.ReadAll(inputStreamReader); err != nil || string(tail) != "" {
+		t.Fatalf("stream SSE tidak selesai saat stop: %q, %v", tail, err)
+	}
 	req("GET", webScreen+"/frame", nil, token, "", 410)
 	req("GET", deviceScreen+"/input", nil, key, did, 410)
 	req("POST", deviceScreen+"/stop", nil, key, did, 204)
@@ -387,7 +487,73 @@ func exerciseFleet(t *testing.T, legacy bool) {
 	}
 	videoResponse.Body.Close()
 	videoCancel()
+
+	// A returning browser gets a decodable initial packet without any new Android frames.
+	reconnectCtx, stopReconnect := context.WithTimeout(context.Background(), 3*time.Second)
+	defer stopReconnect()
+	for {
+		reconnect, err := http.NewRequestWithContext(reconnectCtx, "GET", videoServer.URL+videoWeb+"/h264", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reconnect.Header.Set("Authorization", "Bearer "+token)
+		reply, err := videoServer.Client().Do(reconnect)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reply.StatusCode == http.StatusConflict {
+			reply.Body.Close()
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		cached := make([]byte, len(packet))
+		_, err = io.ReadFull(reply.Body, cached)
+		reply.Body.Close()
+		if reply.StatusCode != http.StatusOK || err != nil || !bytes.Equal(packet, cached) {
+			t.Fatalf("reconnect without new Android frames: status %d, read %v", reply.StatusCode, err)
+		}
+		break
+	}
 	req("POST", videoWeb+"/stop", nil, token, "", 204)
+	consentID := field(req("POST", screenPath, M{"androidConsent": true}, token, "", 201), "id")
+	consentWeb := screenPath + "/" + consentID
+	consentDevice := "/api/v1/device/screen/" + consentID
+	req("GET", "/api/v1/device/screen/request", nil, key, did, 204)
+	pendingConsent := req("GET", "/api/v1/device/screen/request?androidConsent=1", nil, key, did, 200)
+	if string(pendingConsent["androidConsent"]) != "true" {
+		t.Fatal("missing Android consent mode")
+	}
+	req("POST", consentDevice+"/start", nil, key, did, 409)
+	req("POST", consentDevice+"/start?source=mediaProjection", nil, key, did, 204)
+	consentUpload := httptest.NewRequest("POST", consentDevice+"/frame", bytes.NewReader(jpegBody.Bytes()))
+	consentUpload.Header.Set("Authorization", "Bearer "+key)
+	consentUpload.Header.Set("X-Device-Id", did)
+	consentUpload.Header.Set("Content-Type", "image/jpeg")
+	consentFrame := httptest.NewRecorder()
+	api.ServeHTTP(consentFrame, consentUpload)
+	if consentFrame.Code != 204 {
+		t.Fatalf("Android consent frame: %d", consentFrame.Code)
+	}
+	req("POST", consentWeb+"/input", input, token, "", 409)
+	req("POST", consentWeb+"/stop", nil, token, "", 204)
+	controlID := field(req("POST", screenPath, M{"androidConsent": true, "androidControl": true}, token, "", 201), "id")
+	controlDev := "/api/v1/device/screen/" + controlID
+	controlWeb := screenPath + "/" + controlID
+	req("POST", controlDev+"/start?source=mediaProjection", nil, key, did, 409)
+	req("POST", controlDev+"/start?source=mediaProjection&touchReady=1", nil, key, did, 204)
+	controlUpload := httptest.NewRequest("POST", controlDev+"/frame", bytes.NewReader(jpegBody.Bytes()))
+	controlUpload.Header.Set("Authorization", "Bearer "+key)
+	controlUpload.Header.Set("X-Device-Id", did)
+	controlUpload.Header.Set("Content-Type", "image/jpeg")
+	controlFrame := httptest.NewRecorder()
+	api.ServeHTTP(controlFrame, controlUpload)
+	if controlFrame.Code != 204 {
+		t.Fatalf("Android control frame: %d", controlFrame.Code)
+	}
+	req("POST", controlWeb+"/input", input, token, "", 202)
+	req("GET", controlDev+"/input", nil, key, did, 200)
+	req("POST", controlWeb+"/input", M{"kind": "key", "key": "HOME"}, token, "", 409)
+	req("POST", controlWeb+"/stop", nil, token, "", 204)
 	path := "/api/v1/devices/" + did + "/actions"
 	req("POST", path, M{"type": "REFRESH_STATUS"}, viewer, "", 403)
 	req("POST", path, M{"type": "OPEN_MAINTENANCE"}, token, "", 409)
@@ -413,7 +579,7 @@ func exerciseFleet(t *testing.T, legacy bool) {
 	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE action='DEVICE_ACTION_RESULT'").Scan(&count); err != nil || count != 1 {
 		t.Fatalf("audit hasil aksi: %d, %v", count, err)
 	}
-	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE action IN ('SCREEN_REQUESTED','SCREEN_STARTED','SCREEN_STOPPED')").Scan(&count); err != nil || count != 6 {
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE action IN ('SCREEN_REQUESTED','SCREEN_STARTED','SCREEN_STOPPED')").Scan(&count); err != nil || count != 12 {
 		t.Fatalf("audit sesi layar: %d, %v", count, err)
 	}
 	req("POST", path, M{"type": "KIOSK_HOME"}, token, "", 409)
@@ -458,4 +624,109 @@ func exerciseFleet(t *testing.T, legacy bool) {
 		t.Fatal("heartbeat fallback tidak mengirim aksi atau tetap menawarkan polling cepat setelah dicabut")
 	}
 	exerciseScrcpy(t, &server{db: db, cfg: c}, did, token, other, viewer)
+
+	meta["remoteReadiness"] = M{"apiLevel": 23}
+	req("POST", "/api/v1/device/heartbeat", meta, key, did, 400)
+	meta["remoteReadiness"] = M{"apiLevel": 33, "monitorRunning": true}
+	req("POST", "/api/v1/device/heartbeat", meta, key, did, 200)
+	detail = req("GET", "/api/v1/devices/"+did, nil, viewer, "", 200)
+	var readiness remoteReadiness
+	if err := json.Unmarshal(detail["remoteReadiness"], &readiness); err != nil || !readiness.MonitorRunning || readiness.APILevel != 33 {
+		t.Fatalf("kesiapan remote tidak terbaca: %+v, %v", readiness, err)
+	}
+	for _, bad := range []M{{"apiLevel": 33, "captureTier": "FAKE"}, {"apiLevel": 33, "uptimeSeconds": -1},
+		{"apiLevel": 33, "hostView": "unknown"}, {"apiLevel": 33, "pollAgeSeconds": 22, "uptimeSeconds": 2}} {
+		meta["remoteReadiness"] = bad
+		req("POST", "/api/v1/device/heartbeat", meta, key, did, 400)
+	}
+	for _, tier := range []string{"PRIVILEGED_ROOT", "AUTO_CONSENT"} {
+		meta["remoteReadiness"] = M{"apiLevel": 33, "captureTier": tier, "monitorRunning": true}
+		req("POST", "/api/v1/device/heartbeat", meta, key, did, 200)
+	}
+	meta["remoteReadiness"] = M{"apiLevel": 33, "captureTier": "ANDROID_CONSENT", "homeSelected": true,
+		"screenInteractive": true, "monitorRunning": true, "pollAgeSeconds": 0, "uptimeSeconds": 10,
+		"touchReady": false, "requestNotifications": true, "sessionNotifications": true, "hostView": "HOME"}
+	if reply := req("POST", "/api/v1/device/heartbeat", meta, key, did, 200); reply["supportsRecoveryV2"] != nil {
+		t.Fatal("old clients must not receive the new capability")
+	}
+	replyV2 := req("POST", "/api/v1/device/heartbeat", meta, key, did, 200, true, true)
+	if string(replyV2["supportsRecoveryV2"]) != "true" {
+		t.Fatal("missing recovery negotiation")
+	}
+	detail = req("GET", "/api/v1/devices/"+did, nil, viewer, "", 200)
+	if err := json.Unmarshal(detail["remoteReadiness"], &readiness); err != nil ||
+		readiness.HomeSelected == nil || !*readiness.HomeSelected || readiness.TouchReady == nil || *readiness.TouchReady ||
+		readiness.PollAgeSeconds == nil || *readiness.PollAgeSeconds != 0 || readiness.HasRoot != nil || readiness.HostView != "HOME" {
+		t.Fatalf("invalid readiness v2: %+v %v", readiness, err)
+	}
+	recoveryPath := "/api/v1/devices/" + did + "/recovery-code"
+	req("POST", recoveryPath, M{}, other, "", 403)
+	recoveryScreenID := field(req("POST", screenPath, nil, token, "", 201), "id")
+	firstRecovery := field(req("POST", recoveryPath, M{}, token, "", 201), "code")
+	secondRecovery := field(req("POST", recoveryPath, M{}, token, "", 201), "code")
+	req("GET", screenPath+"/"+recoveryScreenID, nil, token, "", 404)
+	req("GET", "/api/v1/device/screen/request", nil, key, did, 401)
+	req("POST", "/api/v1/device/heartbeat", meta, key, did, 401)
+	enrollment["profile"] = M{"name": "Kiosk", "installationId": uuid.NewString()}
+	enrollment["enrollmentCode"] = firstRecovery
+	req("POST", "/api/v1/device/enroll", enrollment, "", "", 401)
+	enrollment["enrollmentCode"] = secondRecovery
+	recovered := req("POST", "/api/v1/device/enroll", enrollment, "", "", 201)
+	if field(recovered, "deviceId") != did || field(recovered, "locationId") != location || field(recovered, "deviceToken") == key {
+		t.Fatal("pemulihan harus mempertahankan perangkat dan lokasi serta mengganti token")
+	}
+	req("POST", "/api/v1/device/enroll", enrollment, "", "", 401)
+	req("POST", "/api/v1/device/heartbeat", meta, field(recovered, "deviceToken"), did, 200)
+	req("POST", "/api/v1/device/heartbeat", meta, key, did, 401)
+
+	// A stock unit can be enrolled, recovered and monitored before placement.
+	expires := time.Now().Add(time.Hour).UTC()
+	setupCodePath := "/api/v1/enrollment-codes"
+	setup := M{"unassigned": true, "expiresAt": expires}
+	req("POST", setupCodePath, M{"expiresAt": expires}, token, "", 400)
+	req("POST", setupCodePath, M{"unassigned": true, "locationId": location, "expiresAt": expires}, token, "", 400)
+	req("POST", setupCodePath, M{"unassigned": true, "maxUses": 2, "expiresAt": expires}, token, "", 400)
+	req("POST", setupCodePath, setup, other, "", 403)
+	initial := req("POST", setupCodePath, setup, token, "", 201)
+	enrollment["enrollmentCode"] = field(initial, "code")
+	enrollment["profile"] = M{"name": "Unit stok", "installationId": uuid.NewString()}
+	unit := req("POST", "/api/v1/device/enroll", enrollment, "", "", 201)
+	uid, ukey := field(unit, "deviceId"), field(unit, "deviceToken")
+	if field(unit, "locationId") != "" {
+		t.Fatal("setup awal harus mengirim string kosong ke SDK")
+	}
+	req("POST", "/api/v1/device/enroll", enrollment, "", "", 401)
+	unitPath := "/api/v1/devices/" + uid
+	if field(req("GET", unitPath, nil, viewer, "", 200), "storeId") != "" {
+		t.Fatal("toko tidak boleh diisi saat setup")
+	}
+	req("POST", "/api/v1/device/heartbeat", meta, ukey, uid, 200)
+	place := M{"locationId": location}
+	assign := unitPath + "/location"
+	req("POST", assign, place, viewer, "", 403)
+	req("POST", assign, place, other, "", 403)
+	req("POST", assign, M{"locationId": "unknown"}, token, "", 400)
+	req("POST", assign, M{"locationId": uuid.NewString()}, token, "", 404)
+	recovery := req("POST", unitPath+"/recovery-code", M{}, token, "", 201)
+	req("POST", assign, place, token, "", 409)
+	enrollment["enrollmentCode"] = field(recovery, "code")
+	enrollment["profile"] = M{"name": "Unit stok", "installationId": uuid.NewString()}
+	restored := req("POST", "/api/v1/device/enroll", enrollment, "", "", 201)
+	if field(restored, "deviceId") != uid || field(restored, "locationId") != "" {
+		t.Fatal("pemulihan unit stok gagal")
+	}
+	ukey = field(restored, "deviceToken")
+	req("POST", "/api/v1/device/diagnostics/storage", M{"source": "SYSFS_USER", "preEolInfo": 2, "lifeTimeAUsedPercent": 70}, ukey, uid, 204)
+	req("POST", assign, place, token, "", 204)
+	req("POST", assign, place, token, "", 409)
+	req("POST", "/api/v1/device/heartbeat", meta, ukey, uid, 200)
+	placed := req("GET", unitPath, nil, viewer, "", 200)
+	var storage storageDiagnostic
+	if field(placed, "storeId") != store || field(placed, "locationId") != location ||
+		json.Unmarshal(placed["storageDiagnostic"], &storage) != nil || storage.PreEOLInfo == nil || *storage.PreEOLInfo != 2 {
+		t.Fatal("lokasi atau diagnostik mesin hilang setelah penempatan")
+	}
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE action='DEVICE_LOCATION_ASSIGNED' AND target_id=$1`, uid).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("audit penempatan: %d, %v", count, err)
+	}
 }

@@ -1,5 +1,21 @@
 # Integrasi Android VendGuard 2.0
 
+Untuk memulihkan aksi aplikasi setelah reboot, ikuti [setup beranda, uji dua reboot dan pemulihan](REMOTE-SETELAH-BOOT.md). Aplikasi host dapat mengisi `VendGuardAgent.currentView` dengan nilai `KioskView` pada thread utama. Laporkan nama layar saja. Pada awal proses aplikasi, panggil `EnrollmentRecovery.restore` seperti di kedua DemoApplication untuk memulihkan agen ketika kunci tersedia.
+
+## Pemeriksaan provisioning di gudang
+
+Mulai dari root repo dengan `adb.exe` tersedia di PATH. Hubungkan satu perangkat USB yang telah mengotorisasi komputer, lalu jalankan:
+
+```powershell
+.\scripts\Provision-VendGuardKiosk.ps1 -PackageName com.vendguard.demo.compose
+```
+
+Ganti nama paket dengan paket APK yang dipasang. Skrip memeriksa model, API Android, firmware dan paket aplikasi, lalu mencetak langkah provisioning. Untuk instalasi atau pembaruan, tambahkan `-ApkPath` dengan file APK yang sudah ditandatangani. Skrip memakai Android SDK Build Tools untuk memastikan nama paket dalam APK sama dengan `-PackageName` sebelum pemasangan. Tambahkan `-OpenApp` untuk membuka launcher VendGuard atau `-WhatIf` untuk melihat aksi pemasangan dan pembukaan tanpa melakukannya. Lakukan pengaturan Device Owner melalui alur Android Enterprise yang tersedia pada firmware. Izinkan notifikasi, pengecualian baterai jika diperlukan, dan kendali sentuh melalui Pengaturan Android.
+
+Setelah enrollment, buka **Kesiapan remote layar** pada detail perangkat di web. Status monitor dan izin muncul setelah heartbeat dengan laporan kesiapan diterima. Uji dengan melepas USB, melakukan reboot, dan meminta sesi dari web ketika memakai koneksi internet terpisah. Setelah perangkat siap menerima permintaan, persetujuan MediaProjection untuk sesi baru diberikan pada Android. Uji putus sambung internet dan pastikan operator dapat mengakhiri sesi.
+
+Dalam sesi yang sudah aktif, APK terbaru menerima input lewat satu koneksi SSE HTTPS. Backend tetap menyediakan polling dan long polling sebagai cadangan untuk APK lama atau apabila proxy tidak mendukung SSE. Input tetap terbatas pada tap, geser, dan tombol yang sudah didukung. Aliran berakhir saat sesi dihentikan atau dihapus.
+
 ## Platform kerja
 
 SDK dan demo berjalan pada perangkat Android. APK dapat dibangun dari Windows, macOS, atau Linux dengan JDK 17 dan Android SDK 36. Andronix dapat menjalankan backend VendGuard secara native, tetapi bukan jalur yang disarankan untuk build APK; lihat [panduan Andronix](ANDRONIX.md) untuk server dan [konfigurasi](CONFIGURATION.md) untuk host lain.
@@ -38,13 +54,13 @@ Host produksi juga harus mengecualikan preference VendGuard dari backup bila bac
 
 ### Ganti Base URL perangkat yang sudah terdaftar
 
-Gunakan pengaturan ini saat mengganti alamat LAN dengan domain HTTPS atau [URL ngrok](NGROK.md) untuk deployment VendGuard yang sama. Di demo XML atau Compose, ubah **Base URL VendGuard** lalu pilih **Simpan Base URL → Periksa dan simpan**. Gunakan skema dan host, serta port jika diperlukan. Contohnya `https://nama-anda.ngrok-free.app` atau `http://192.168.1.20:8080` untuk build debug di LAN. Selesaikan sesi berbagi layar aktif sebelum mengganti alamat.
+Gunakan pengaturan ini saat mengganti alamat LAN dengan domain HTTPS atau [URL ngrok](NGROK.md) untuk deployment VendGuard yang sama. Pada demo XML atau Compose, [build APK dengan properti `vendguardBaseUrl`](CONFIGURATION.md#3-hubungkan-android), pasang pembaruannya lalu pilih **Terapkan konfigurasi build → Periksa dan simpan**. Gunakan skema dan host, serta port jika diperlukan. Contohnya `https://nama-anda.ngrok-free.app` atau `http://192.168.1.20:8080` untuk build debug di LAN. Selesaikan sesi berbagi layar aktif sebelum mengganti alamat.
 
 Host yang memakai SDK memanggil `VendGuardEnrollment(context, VendGuardConfig(url)).updateBaseUrl()` dari pengaturan provisioning yang hanya bisa diakses petugas. Gunakan URL yang dikendalikan organisasi karena pemeriksaan registrasi mengirim kredensial perangkat ke alamat itu. SDK mengecek health dan akses perangkat sebelum menyimpan. Setelah berhasil, hentikan agen lama, buat dan mulai agen dari registrasi yang dikembalikan, lalu panggil `ScreenShareConsent.startBackgroundMonitoring(context)` dari Activity yang terlihat. Demo menjalankan langkah tersebut otomatis. ID, token, lokasi, dan daftar aksi perangkat tetap memakai registrasi yang sudah ada.
 
 ## XML
 
-Lihat `demo-xml`. Activity membaca field server, enrollment code, dan nama mesin, lalu memanggil API SDK. UI, validasi tombol ganda, dan pesan operasional tetap tanggung jawab aplikasi host.
+Lihat `demo-xml`. Activity membaca konfigurasi server dari build, kode pendaftaran, dan nama mesin, lalu memanggil API SDK. UI, validasi tombol ganda, dan pesan operasional tetap tanggung jawab aplikasi host.
 
 ## Compose
 

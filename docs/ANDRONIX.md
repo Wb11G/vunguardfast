@@ -198,7 +198,7 @@ Mulai satu tunnel ke Caddy:
 ngrok http 127.0.0.1:8787 --inspect=false
 ```
 
-Jika akun menyediakan Dev Domain tetap, tambahkan `--url https://DOMAIN-ANDA.ngrok-free.app`. Gunakan URL HTTPS ngrok untuk dashboard dan kolom **Base URL VendGuard** di aplikasi Android. Jangan tambahkan `/login` atau `/api/v1`. [Dokumentasi endpoint ngrok](https://ngrok.com/docs/gateway/agent/cli).
+Jika akun menyediakan Dev Domain tetap, tambahkan `--url https://DOMAIN-ANDA.ngrok-free.app`. Gunakan URL HTTPS ngrok untuk dashboard dan [properti build `vendguardBaseUrl` di Android](CONFIGURATION.md#3-hubungkan-android). Jangan tambahkan `/login` atau `/api/v1`. [Dokumentasi endpoint ngrok](https://ngrok.com/docs/gateway/agent/cli).
 
 ## Keamanan dan batasan
 

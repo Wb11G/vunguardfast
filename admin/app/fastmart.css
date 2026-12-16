@@ -1,0 +1,211 @@
+/* VendGuard — operating workspace. Keep preview controls independent of live data. */
+:root, .vg-pilot {
+  --ink: #14172d; --muted: #505975; --paper: #fff; --canvas: #fff;
+  --line: #dce0ef; --vg-active: #e1e6fc; --vg-focus: #304bc8;
+  --brand: #101579; --rail: #f2f4fc; --field: #939bb6;
+}
+.vg-pilot[data-appearance="dark"] {
+  --brand: #bbc4ff; --rail: #191c33; --field: #a8b0cf;
+}
+@media (prefers-color-scheme: dark) {
+  .vg-pilot[data-appearance="system"] { --brand: #bbc4ff; --rail: #191c33; --field: #a8b0cf; }
+}
+.loginPage { background: var(--rail); }
+.loginPage .loginPanel { width: min(100%, 430px); grid-template-columns: 1fr; box-shadow: 0 12px 32px #1118410a; }
+.loginPage .loginForm { padding: clamp(24px, 5vw, 40px); color: var(--ink); gap: 20px; }
+.loginForm .brand { margin: 0; }
+.loginForm h1 { margin: 0 0 5px; font-size: 23px; letter-spacing: -.025em; }
+.loginPage .loginForm label { font-weight: 600; color: var(--ink); }
+.loginPage .loginForm input, .vg-live-pilot :is(.stackForm input,.stackForm select,.remoteQualityLabel select) { border-color: var(--field); }
+.loginPage .loginForm input:focus-visible { outline-color: var(--vg-focus); }
+.loginPage .loginForm .primaryButton { background: var(--brand); }
+.brand strong { font-size: 25px; font-weight: 800; color: var(--brand); letter-spacing: -.055em; }
+.vg-live-pilot { font-size: 15px; }
+.vg-live-pilot .main { width: 100%; max-width: 1540px; margin: 0 auto; overflow-wrap: anywhere; }
+.vg-live-pilot .sidebar { background: var(--rail); gap: 18px; padding: 32px 15px 22px; overflow: auto; }
+.sidebar .brand { padding-inline: 13px; }
+#menuButton { display: none; color: white; background: none; border: 0; padding: 10px; }
+.vg-live-pilot .sidebar nav { margin-top: 16px; }
+.vg-live-pilot .sidebar nav a { display: flex; align-items: center; gap: 13px; min-height: 46px; border-radius: 8px; color: var(--ink); font-weight: 550; }
+.vg-live-pilot .sidebar nav a.active { color: var(--brand); font-weight: 700; }
+.vg-live-pilot .account { overflow-wrap: anywhere; font-weight: 600; }
+.vg-live-pilot .linkButton { color: var(--brand); min-height: 44px; padding-top: 6px; }
+.vg-live-pilot .pageHeader { align-items: center; margin-bottom: 24px; gap: 16px; }
+.vg-live-pilot .pageHeader h1 { font-size: clamp(28px, 3vw, 36px); line-height: 1.15; margin: 0; }
+.vg-live-pilot .pageHeader p { margin-top: 6px; }
+.vg-live-pilot .panel { min-width: 0; padding: calc(var(--vg-pad) + 6px); }
+.vg-live-pilot .panel h2 { font-size: 19px; letter-spacing: -.02em; }
+.vg-live-pilot :is(.primaryButton,.secondaryButton,.dangerButton,input,select), .loginForm :is(button,input) {
+  min-height: 44px; border-radius: 8px; font-size: 15px; min-width: 0;
+}
+.vg-live-pilot .secondaryButton { color: var(--brand); border-color: #b9c0db; }
+.vg-live-pilot .secondaryButton:enabled:hover { background: var(--rail); }
+.vg-live-pilot button:hover { transform: none; }
+.vg-live-pilot .errorBanner, .vg-live-pilot .remoteTools p.errorText { color: #961d26; background: #ffebed; }
+.vg-live-pilot .status { font-size: 13px; font-weight: 650; letter-spacing: normal; text-transform: none; border-radius: 6px; padding: 4px 8px; white-space: nowrap; }
+.vg-live-pilot .status.online { background: #e1f7ea; color: #066635; }
+.vg-live-pilot .status.offline { background: #fff0d6; color: #844004; }
+.vg-live-pilot .status::before { background: currentColor; box-shadow: none; width: 7px; height: 7px; }
+.vg-live-pilot :is(.track, th, .remoteLastAction, .recordList > div) { background: var(--rail); }
+.vg-live-pilot .tableWrap { border-radius: 8px; }
+.vg-live-pilot .metricBar { margin-top: 14px; }
+.vg-live-pilot .facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.vg-live-pilot .facts dd { font-weight: 650; }
+.fleetTools, .fleetMeta, .segments, .deviceSections { display: flex; align-items: center; }
+.fleetTools, .fleetMeta { justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+.fleetMeta { color: var(--muted); font-size: 13px; margin: 20px 0; }
+.fleetMeta b { color: var(--ink); margin-left: 4px; }
+.divider { margin: 0 12px; border-left: 1px solid var(--line); }
+.segments { border: 1px solid var(--line); border-radius: 8px; }
+.segments button, .deviceSections button {
+  background: transparent; color: var(--ink); border: none; min-height: 44px;
+  padding: 9px 18px; font-weight: 600; cursor: pointer;
+}
+.segments button { flex: 1; white-space: nowrap; border-inline-end: 1px solid var(--line); }
+.segments button:last-child { border: none; }
+.segments button span { margin-left: 4px; font-variant-numeric: tabular-nums; }
+.segments button:hover, .deviceSections button:hover, .machine:hover { background: var(--rail); }
+.segments button[aria-pressed="true"] { background: var(--vg-primary); color: var(--vg-on-primary); border-radius: 7px; }
+.searchBox { display: flex; align-items: center; position: relative; width: min(100%, 390px); }
+.searchBox svg { position: absolute; left: 14px; color: var(--muted); pointer-events: none; }
+.searchBox input { padding-left: 44px; color: var(--ink); background: var(--paper); border-color: var(--field); }
+.searchBox input::placeholder { color: var(--muted); opacity: 1; }
+.fleetRow {
+  display: grid; align-items: center; padding: 15px 12px; column-gap: 14px;
+  grid-template-columns: minmax(0,1.25fr) minmax(0,1.5fr) 88px minmax(88px,1.1fr) repeat(3,minmax(0,1fr)) 12px;
+  border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; font-size: 14px;
+}
+.fleetHead { color: var(--muted); font-weight: 650; font-size: 13px; background: var(--rail); border-radius: 8px 8px 0 0; }
+.machine strong { font-size: 16px; }
+.machine small { display: block; color: var(--muted); margin-top: 3px; font-size: 13px; }
+.machine .measure small:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.chevron { color: var(--muted); font-size: 23px; }
+.beat { font-size: 14px; color: var(--muted); }
+.vg-live-pilot .backLink { display: inline-block; color: var(--brand); margin-bottom: 17px; font-weight: 600; }
+.vg-live-pilot .deviceHeader { justify-content: flex-start; flex-wrap: wrap; }
+.deviceHeader .secondaryButton { margin-left: auto; }
+.deviceSections { margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+.deviceSections button { border-bottom: 3px solid transparent; }
+.deviceSections button[aria-pressed="true"] { color: var(--brand); border-bottom-color: currentColor; }
+.deviceSections + .panel { margin-bottom: 16px; }
+.vg-live-pilot .detailGrid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.vg-live-pilot .panel.remoteConsole { border: none; padding: 0; }
+.vg-live-pilot .remoteLayout { grid-template-columns: minmax(0,1fr) minmax(300px, 34%); gap: 18px; align-items: start; }
+.vg-live-pilot .phoneStage { background: #101228; border-radius: 10px; padding: 0; gap: 14px; }
+.remotePlayerHeader, .phoneControls { padding: 10px 14px; background: #202543; }
+.remotePlayerHeader { border-radius: 10px 10px 0 0; flex-wrap: wrap; }
+.remotePlayerTitle { margin-left: auto; color: #e3e8ff; }
+.remoteExpandButton { min-height: 40px; border-color: #70799c; background: transparent; }
+.vg-live-pilot .remoteConsole:not(.expanded) .phoneFrame { width: min(calc(100% - 28px), max(205px, calc(54vh * var(--screen-ratio)))); }
+.vg-live-pilot .phoneFrame { max-width: calc(100% - 24px); border: 1px solid #676e8b; border-radius: 5px; }
+.vg-live-pilot .phoneBody { border-radius: 4px; }
+.vg-live-pilot .phoneDisplay { grid-template: minmax(0,1fr) / minmax(0,1fr); }
+.phoneTop { flex-wrap: wrap; background: #202543; padding-block: 5px; }
+.phoneControls { border-radius: 0 0 10px 10px; }
+.phoneControls button { font-size: 12px; background: transparent; }
+.phoneControls button:disabled { opacity: .68; }
+.remotePlayerHint { padding: 0; background: transparent; border: none; color: #d3daf7; }
+.remoteTools { padding: 18px; border: 1px solid var(--line); border-radius: 10px; }
+.remoteTools p { font-size: 14px; }
+.remoteTools section { min-width: 0; }
+.remoteTools select { max-width: 100%; }
+.remoteTools section > button { width: 100%; }
+.remoteTools .remoteActionButtons button { flex: auto; font-size: 14px; padding: 8px 10px; }
+@media(max-width: 1160px) {
+  .fleetRow { column-gap: 10px; padding-inline: 6px; }
+  .vg-live-pilot .phoneControls { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media(max-width: 1000px) {
+  .vg-live-pilot { grid-template-rows: auto 1fr; grid-template-columns: minmax(0,1fr); }
+  .vg-live-pilot .sidebar { padding: 14px 18px; gap: 10px; }
+  .vg-live-pilot .sidebar nav { margin: 0; }
+  .vg-live-pilot .sidebar nav a { padding: 10px; gap: 6px; }
+  .vg-live-pilot .account { margin-left: auto; }
+  .vg-live-pilot .account :is(span,small) { display: block; }
+  .vg-live-pilot .account { grid-template-columns: auto auto; column-gap: 12px; }
+  .account button { grid-column: 2; grid-row: 1 / 3; }
+}
+@media(max-width: 900px) {
+  .vg-live-pilot .detailGrid,.vg-live-pilot .inventoryGrid { grid-template-columns: minmax(0,1fr); }
+  .fleetRow { grid-template-columns: 1fr 1.3fr 100px 1fr 14px; }
+  .fleetHead span:nth-child(n+5), .machine .measure { display: none; }
+  .searchBox { flex: 1; min-width: 240px; }
+}
+@media(max-width: 800px) {
+  .vg-live-pilot .sidebar { display: block; padding: 0; }
+  .vg-live-pilot .sidebar .brand { padding: 6px 10px; background: #101579; gap: 8px; }
+  .sidebar .brand strong { color: white; font-size: 22px; }
+  #menuButton { display: inline-flex; }
+  #menuButton:focus-visible { outline-color: white; }
+  .vg-live-pilot .sidebar[data-open="false"] :is(#mainMenu,#account) { display: none; }
+  .vg-live-pilot .sidebar nav { display: grid; gap: 3px; padding: 8px 14px; }
+  .vg-live-pilot .account { padding: 6px 24px 14px; }
+  .account button { text-align: right; }
+  .vg-live-pilot .remoteLayout, .vg-live-pilot .remoteConsole.expanded .remoteLayout { grid-template-columns: minmax(0,1fr); }
+  .vg-live-pilot .phoneControls { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}
+@media(max-width: 640px) {
+  .vg-live-pilot .pageHeader { flex-flow: row wrap; margin-bottom: 18px; gap: 10px; }
+  .vg-live-pilot .pageHeader h1 { font-size: 27px; }
+  .vg-live-pilot .pageHeader .secondaryButton { padding: 9px 12px; font-size: 14px; }
+  .segments, .searchBox { width: 100%; }
+  .segments button, .deviceSections button { padding: 9px 3px; font-size: 14px; }
+  .deviceSections { background: var(--rail); border: 0; border-radius: 8px; }
+  .deviceSections button { flex: 1; border: none; }
+  .deviceSections button[aria-pressed="true"] { background: var(--vg-primary); color: var(--vg-on-primary); border-radius: 8px; }
+  .fleetMeta { margin: 14px 0 2px; gap: 5px; }
+  .fleetHead { display: none; }
+  .machine { grid-template-columns: minmax(0,1fr) auto minmax(55px,20%) 10px; gap: 3px 8px; padding: 16px 0; }
+  .machine .site { grid-row: 2; grid-column: 1; font-size: 13px; color: var(--muted); }
+  .machine .status, .machine .beat, .machine .chevron { grid-row: 1 / 3; }
+  .machine .status { grid-column: 2; }
+  .machine .beat { grid-column: 3; font-size: 12px; text-align: right; }
+  .machine .chevron { grid-column: 4; }
+  .deviceHeader > div { width: 100%; }
+  .deviceHeader .beat { font-size: 12px; flex: 1; }
+  .vg-live-pilot .facts { grid-template-columns: minmax(0,1fr); }
+  .remotePlayerHeader { gap: 6px; padding: 8px; font-size: 13px; }
+  .remotePlayerTitle { font-size: 12px; }
+  .phoneControls { padding: 8px; }
+  .vg-live-pilot .phoneFrame { max-width: calc(100% - 20px); }
+  .vg-live-pilot .remoteTools { padding: 14px; }
+  .vg-live-pilot .remoteTools select { font-size: 16px; }
+}
+
+.vg-live-pilot .tableWrap:focus-visible { outline: 3px solid var(--vg-focus); }
+.vg-live-pilot .stackForm label { min-width: 0; font-weight: 600; color: var(--ink); }
+.vg-live-pilot .stackForm :is(input,select) { font-weight: 400; }
+.vg-live-pilot .stackForm input::placeholder { color: var(--muted); }
+.vg-live-pilot .inventoryGrid > *, .vg-live-pilot .recordList > * { min-width: 0; }
+
+.vg-live-pilot .remoteTools section > button.dangerButton { color: #a11522; border-color: #bf4251; background: var(--paper); }
+.vg-live-pilot .remoteTools section > button.dangerButton:hover { background: #fff0f2; }
+@media(max-width: 640px) {
+  .vg-remote-jump:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .remotePlayerHeader { display: grid; grid-template-columns: 1fr auto; gap: 3px; padding: 10px 14px; }
+  .remotePlayerTitle { grid-column: 1; margin: 0; font-weight: 500; }
+  .remoteExpandButton { grid-column: 2; grid-row: 1 / 3; }
+  .deviceSections button { min-height: 48px; }
+}
+
+.vg-live-pilot .auditLog td { overflow-wrap: normal; }
+.vg-live-pilot .auditLog td :is(small,code) { overflow-wrap: anywhere; }
+@media(max-width: 920px) {
+  .auditLog table, .auditLog tbody, .auditLog tr { display: block; min-width: 0; }
+  .auditLog thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .auditLog tr { padding: 10px 14px; }
+  .auditLog tr + tr { border-top: 1px solid var(--line); }
+  .vg-live-pilot .auditLog td {
+    display: grid; grid-template-columns: 74px minmax(0,1fr); gap: 8px;
+    padding: 7px 0; font-size: 14px; border: none; overflow-wrap: anywhere;
+  }
+  .auditLog td::before { content: attr(data-label); font-weight: 600; color: var(--muted); }
+}
+
+.fleetRow .hostViewLabel { display: block; font-weight: 400; font-size: 12px; line-height: 1.4; color: #49536d; }
+
+.phoneDisplay:focus-visible { outline: 3px solid #ffca36; outline-offset: 2px; }
+.phoneDisplay .screenFrame { touch-action: none; cursor: default; }
+
+.phoneDisplay { position: relative; }
+.remoteFrameNotice { position: absolute; inset-inline: 12px; top: 50%; transform: translateY(-50%); text-align: center; color: #fff; }

@@ -8,11 +8,17 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.vendguard.sdk.VendGuardEnrollment
+import com.vendguard.sdk.device.DeviceOwnerRebooter
 import com.vendguard.sdk.model.VendGuardRegistration
+import com.vendguard.sdk.privileged.PrivilegedCaptureBridge
+import com.vendguard.sdk.privileged.PrivilegedScreenService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +40,7 @@ class ScreenRequestMonitorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val registration = VendGuardEnrollment.load(this) ?: run {
+            running = false
             stopSelf(startId)
             return START_NOT_STICKY
         }
@@ -45,7 +52,7 @@ class ScreenRequestMonitorService : Service() {
             )
             val notification = NotificationCompat.Builder(this, READY_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("VendGuard siap menerima permintaan layar")
+                .setContentTitle("Pemantau permintaan VendGuard aktif")
                 .setContentText("Ketuk untuk memeriksa permintaan dari dashboard.")
                 .setContentIntent(open)
                 .setOngoing(true)
@@ -53,25 +60,51 @@ class ScreenRequestMonitorService : Service() {
             val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0
             ServiceCompat.startForeground(this, READY_ID, notification, type)
         } catch (_: RuntimeException) {
+            running = false
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        running = true
         if (monitorJob?.isActive != true || monitorRegistration != registration) {
             monitorJob?.cancel()
             manager.cancel(REQUEST_ID)
+            lastSuccessfulPoll = null
             monitorRegistration = registration
             monitorJob = scope.launch {
                 val relay = ScreenRelayClient(registration)
                 var lastRequestId: String? = null
+                var lastTier1AttemptAt = 0L
                 while (isActive) {
                     try {
-                        val request = if (ScreenShareService.running) null else relay.pending()
+                        val request = if (ScreenShareConsent.sharingActive) null else relay.pending().also {
+                            if (isActive) lastSuccessfulPoll = SystemClock.elapsedRealtime()
+                        }
                         if (request == null) {
                             if (lastRequestId != null) manager.cancel(REQUEST_ID)
                             lastRequestId = null
-                        } else if (request.id != lastRequestId && manager.areNotificationsEnabled()) {
+                            lastTier1AttemptAt = 0L
+                        } else if (request.id != lastRequestId) {
+                            if (request.androidConsent) {
+                                if (channelOpen(manager, REQUEST_CHANNEL)) {
+                                    notifyRequest(request)
+                                    lastRequestId = request.id
+                                }
+                            } else if (PrivilegedCaptureBridge.isRootReady(this@ScreenRequestMonitorService)) {
+                                startTier1Session(request)
+                                lastRequestId = request.id
+                                lastTier1AttemptAt = SystemClock.elapsedRealtime()
+                            } else {
+                                showRequest(request)
+                                lastRequestId = request.id
+                                lastTier1AttemptAt = 0L
+                            }
+                        } else if (lastTier1AttemptAt > 0L &&
+                            SystemClock.elapsedRealtime() - lastTier1AttemptAt >= 6_000L &&
+                            !ScreenShareConsent.sharingActive
+                        ) {
+                            // Tier 1 failed to take over the pending session; fall back to Tier 2.
+                            lastTier1AttemptAt = 0L
                             showRequest(request)
-                            lastRequestId = request.id
                         }
                         delay(2_000)
                     } catch (e: CancellationException) {
@@ -95,17 +128,48 @@ class ScreenRequestMonitorService : Service() {
         ))
     }
 
+    private fun canAutoLaunchFromBackground(): Boolean =
+        Build.VERSION.SDK_INT < 29 ||
+            DeviceOwnerRebooter(this).isSupported() ||
+            (Build.VERSION.SDK_INT < 34 && Settings.canDrawOverlays(this))
+
+    private fun startTier1Session(request: ScreenRequest) {
+        try {
+            ContextCompat.startForegroundService(
+                this,
+                Intent(this, PrivilegedScreenService::class.java)
+                    .putExtra(ScreenShareService.SESSION, request.id)
+                    .putExtra(ScreenShareService.QUALITY, request.quality)
+                    .putExtra(ScreenShareService.CODEC, request.codec)
+                    .putExtra(ScreenShareService.TARGET_FPS, request.fps)
+                    .putExtra(ScreenShareService.KEEPALIVE, request.keepalive),
+            )
+        } catch (_: RuntimeException) {
+            // Fall back to Tier 2 on next poll if foreground service start fails.
+        }
+    }
+
     private fun showRequest(request: ScreenRequest) {
-        if (Build.VERSION.SDK_INT < 29) {
+        val launchIntent = Intent(this, ScreenShareActivity::class.java)
+            .putExtra(ScreenShareActivity.REQUEST_ID, request.id)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        if (canAutoLaunchFromBackground()) {
             try {
-                startActivity(Intent(this, ScreenShareActivity::class.java)
-                    .putExtra(ScreenShareActivity.REQUEST_ID, request.id)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(launchIntent)
                 return
             } catch (_: RuntimeException) {
-                // A notification remains available when a vendor firmware blocks the launch.
+                // Fall back to notification if firmware blocks the launch.
             }
+        } else {
+            // If the host activity is currently visible in foreground, Android permits startActivity;
+            // still post the notification in case OS silently suppresses background launch.
+            runCatching { startActivity(launchIntent) }
         }
+        notifyRequest(request)
+    }
+
+    private fun notifyRequest(request: ScreenRequest) {
+        if (!channelOpen(manager, REQUEST_CHANNEL)) return
         val open = PendingIntent.getActivity(
             this, 1, Intent(this, ScreenShareActivity::class.java)
                 .putExtra(ScreenShareActivity.REQUEST_ID, request.id),
@@ -123,15 +187,30 @@ class ScreenRequestMonitorService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         scope.cancel()
         manager.cancel(REQUEST_ID)
         super.onDestroy()
     }
 
-    private companion object {
-        const val READY_CHANNEL = "vendguard_monitor"
-        const val REQUEST_CHANNEL = "vendguard_screen_request"
-        const val READY_ID = 725
-        const val REQUEST_ID = 726
+    companion object {
+        @Volatile
+        internal var running = false
+            private set
+
+        @Volatile
+        private var lastSuccessfulPoll: Long? = null
+
+        internal fun pollAgeSeconds(now: Long): Long? =
+            if (running) lastSuccessfulPoll?.let { (now - it).coerceAtLeast(0) / 1_000 } else null
+
+        internal fun channelOpen(manager: NotificationManager, id: String): Boolean =
+            manager.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 26 ||
+                manager.getNotificationChannel(id)?.importance != NotificationManager.IMPORTANCE_NONE)
+
+        private const val READY_CHANNEL = "vendguard_monitor"
+        internal const val REQUEST_CHANNEL = "vendguard_screen_request"
+        private const val READY_ID = 725
+        internal const val REQUEST_ID = 726
     }
 }

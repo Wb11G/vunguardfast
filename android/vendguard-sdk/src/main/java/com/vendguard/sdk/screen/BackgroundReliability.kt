@@ -42,9 +42,9 @@ object BackgroundReliability {
         }
     }
 
-    /** Show the Android request at most once automatically after enrollment. */
+    /** Show the Android battery optimization prompt at most once during local setup. */
     fun requestOnce(activity: Activity): Boolean {
-        if (VendGuardEnrollment.load(activity) == null || isBatteryExempt(activity)) return false
+        if (isBatteryExempt(activity)) return false
         val preferences = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
         if (preferences.getBoolean(ASKED, false)) return false
         if (!openBatterySettings(activity)) return false

@@ -5,5 +5,8 @@
         <item name="android:statusBarColor">#F5F7FB</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+    <style name="Theme.VendGuardCompose.Startup" parent="Theme.VendGuardCompose">
+        <item name="android:windowBackground">@drawable/vg_fastmart_start</item>
+    </style>
 </resources>
 

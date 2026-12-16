@@ -5,22 +5,36 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.vendguard.sdk.VendGuardEnrollment
+import com.vendguard.sdk.privileged.PrivilegedCaptureBridge
+import com.vendguard.sdk.privileged.PrivilegedScreenService
 
 object ScreenShareConsent {
-    private const val LAST_PROMPT = "last_screen_request"
     private const val NOTIFICATION_ASKED = "notification_asked"
+
+    val monitorActive: Boolean get() = ScreenRequestMonitorService.running
+
+    val sharingActive: Boolean get() = ScreenShareService.running || PrivilegedScreenService.running
+
+    /** Warehouse/local action to probe and persist root grant once for Tier 1 zero-popup mode. */
+    suspend fun verifyRootMode(context: Context): Boolean = PrivilegedCaptureBridge.verifyRoot(context)
+
+    fun isTier1RootReady(context: Context): Boolean = PrivilegedCaptureBridge.isRootReady(context)
 
     /** Start from a visible host Activity after enrollment; the service survives Home. */
     fun startBackgroundMonitoring(context: Context) {
         if (VendGuardEnrollment.load(context) == null) return
-        BackgroundReliability.scheduleRecovery(context)
-        ContextCompat.startForegroundService(
-            context, Intent(context, ScreenRequestMonitorService::class.java),
-        )
+        runCatching { BackgroundReliability.scheduleRecovery(context) }
+            .onFailure { android.util.Log.w("VendGuard", "Penjadwalan monitor tidak tersedia") }
+        try {
+            ContextCompat.startForegroundService(context, Intent(context, ScreenRequestMonitorService::class.java))
+        } catch (_: RuntimeException) {
+            android.util.Log.w("VendGuard", "Monitor ditunda Android. Akan dicoba saat kiosk dibuka.")
+        }
     }
 
     /** Ask once during local provisioning so background requests can be displayed. */
@@ -30,29 +44,68 @@ object ScreenShareConsent {
         val preferences = activity.getSharedPreferences("vendguard_screen", Context.MODE_PRIVATE)
         if (preferences.getBoolean(NOTIFICATION_ASKED, false)) return
         preferences.edit().putBoolean(NOTIFICATION_ASKED, true).apply()
-        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 702)
+        activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), SETUP_NOTIFICATIONS)
     }
 
-    /** Call while the kiosk activity is resumed. A request is shown only once. */
-    suspend fun checkAndPrompt(activity: Activity) {
-        if (ScreenShareService.running) return
-        val registration = VendGuardEnrollment.load(activity) ?: return
-        val request = ScreenRelayClient(registration).pending() ?: return
+    private const val SETUP_NOTIFICATIONS = 702
+    private const val TOUCH_GUIDE_SHOWN = "touch_guide_shown"
+
+    /** Called after the demo window gains focus, including after returning from Android settings. */
+    fun prepareLocalPermissions(activity: Activity) {
+        if (!activity.hasWindowFocus() || activity.isFinishing || activity.isDestroyed) return
         val preferences = activity.getSharedPreferences("vendguard_screen", Context.MODE_PRIVATE)
-        if (preferences.getString(LAST_PROMPT, null) == request.id) return
-        preferences.edit().putString(LAST_PROMPT, request.id).apply()
-        activity.startActivity(Intent(activity, ScreenShareActivity::class.java)
-            .putExtra(ScreenShareActivity.REQUEST_ID, request.id))
+        if (Build.VERSION.SDK_INT >= 33 &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !preferences.getBoolean(NOTIFICATION_ASKED, false)) {
+            requestNotificationPermissionOnce(activity)
+            return
+        }
+        if (BackgroundReliability.requestOnce(activity)) return
+        if (ScreenInputService.isEnabled(activity) || preferences.getBoolean(TOUCH_GUIDE_SHOWN, false)) return
+        preferences.edit().putBoolean(TOUCH_GUIDE_SHOWN, true).apply()
+        android.app.AlertDialog.Builder(activity)
+            .setTitle("Siapkan kendali sentuh")
+            .setMessage("Untuk klik dan geser dari web, aktifkan Kendali sentuh VendGuard di Pengaturan Aksesibilitas. Anda bisa mengaktifkannya nanti dari Dukungan.")
+            .setNegativeButton("Nanti", null)
+            .setPositiveButton("Buka Pengaturan") { _, _ ->
+                runCatching { activity.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+            }
+            .show()
     }
+
+    fun continueLocalPermissions(activity: Activity, requestCode: Int) {
+        if (requestCode == SETUP_NOTIFICATIONS && !activity.isFinishing) {
+            activity.window.decorView.post { if (!activity.isDestroyed) prepareLocalPermissions(activity) }
+        }
+    }
+
+    fun openNotificationSettings(activity: Activity) {
+        val intent = if (Build.VERSION.SDK_INT >= 26) {
+            Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, activity.packageName)
+        } else {
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:" + activity.packageName))
+        }
+        runCatching { activity.startActivity(intent) }
+    }
+
+    /** Requests are delivered by the foreground monitor. Kept for SDK source compatibility. */
+    @Suppress("UNUSED_PARAMETER")
+    suspend fun checkAndPrompt(activity: Activity) = Unit
 
     /** Manual recovery path for a request on a kiosk without a resumed activity. */
     fun open(activity: Activity) {
         activity.startActivity(Intent(activity, ScreenShareActivity::class.java))
     }
 
-    fun createSystemConsentIntent(context: Context): Intent {
+    fun createSystemConsentIntent(context: Context, androidConsent: Boolean = false): Intent {
         val manager = context.getSystemService(MediaProjectionManager::class.java)
-        return manager.createScreenCaptureIntent()
+        return if (!androidConsent && Build.VERSION.SDK_INT >= 34) {
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            manager.createScreenCaptureIntent()
+        }
     }
 }
 
