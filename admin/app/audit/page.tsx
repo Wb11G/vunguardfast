@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/molecules/PageHeader";
 import { useEffect, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
 import { useSession } from "@/components/useSession";
@@ -15,7 +16,7 @@ export default function AuditPage() {
   if (loading || !user) return <div className="centerMessage">Memuat audit…</div>;
   return (
     <AdminShell user={user}>
-      <header className="pageHeader"><div><span className="eyebrow">Keamanan operasi</span><h1>Jejak audit</h1><p>Aktivitas terbaru, paling baru di atas.</p></div></header>
+      <PageHeader><div><span className="eyebrow">Keamanan operasi</span><h1>Jejak audit</h1><p>Aktivitas terbaru, paling baru di atas.</p></div></PageHeader>
       {message && <p className="errorBanner">{message}</p>}
       {user.role !== "ADMIN" ? <p>Jejak audit hanya tersedia untuk admin.</p> : !loaded ? (
         !message && <p role="status">Memuat riwayat…</p>

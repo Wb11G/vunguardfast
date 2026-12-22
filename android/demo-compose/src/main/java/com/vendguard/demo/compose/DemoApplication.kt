@@ -10,6 +10,7 @@ import com.vendguard.sdk.VendGuardAgent
 import com.vendguard.sdk.VendGuardEnrollment
 import com.vendguard.sdk.VendGuardTelemetryCollector
 import com.vendguard.sdk.device.DeviceOwnerRebooter
+import com.vendguard.sdk.device.UninstallProtection
 import com.vendguard.sdk.maintenance.VendGuardMaintenanceScreen
 import com.vendguard.sdk.model.VendGuardActionResult
 import com.vendguard.sdk.model.VendGuardActionType
@@ -46,6 +47,7 @@ class DemoApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        UninstallProtection.enforceDeviceOwnerProtection(this)
         EnrollmentRecovery.restore(this, scope, pending = {
             mutableStatus.value = "Menunggu kunci Android. Registrasi tersimpan tetap dipertahankan."
         }, ready = { if (agent == null) startAgent(it) })
@@ -93,6 +95,13 @@ class DemoApplication : Application() {
                 launch { current.storageHealth.collect { mutableStorage.value = it } }
                 current.connection.collect { state ->
                     mutableStatus.value = when (state) {
+                        VendGuardConnectionState.DELETED -> {
+                            if (agent === current) {
+                                agent = null
+                                mutableEnrolled.value = false
+                            }
+                            "Perangkat dihapus oleh admin. Daftarkan ulang."
+                        }
                         VendGuardConnectionState.ONLINE -> "Terhubung"
                         VendGuardConnectionState.CONNECTING -> "Menghubungkan…"
                         VendGuardConnectionState.BACKING_OFF -> "Terputus · mencoba kembali"

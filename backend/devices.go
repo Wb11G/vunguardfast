@@ -44,13 +44,16 @@ func (m metadata) valid() bool {
 }
 
 type telemetry struct {
-	MemoryFreeBytes     int64
-	MemoryTotalBytes    int64
-	StorageFreeBytes    int64
-	StorageTotalBytes   int64
-	BatteryLevelPercent *int
-	BatteryTemperatureC *float64
-	Charging            *bool
+	MemoryFreeBytes      int64
+	MemoryTotalBytes     int64
+	StorageFreeBytes     int64
+	StorageTotalBytes    int64
+	BatteryLevelPercent  *int
+	BatteryTemperatureC  *float64
+	Charging             *bool
+	BatteryPresent       *bool
+	CPUTemperatureC      *float64
+	CPUTemperatureSource string
 }
 
 type machineTelemetry struct {
@@ -139,7 +142,8 @@ func (t telemetry) valid() bool {
 	return t.MemoryTotalBytes > 0 && t.MemoryFreeBytes >= 0 && t.MemoryFreeBytes <= t.MemoryTotalBytes &&
 		t.StorageTotalBytes > 0 && t.StorageFreeBytes >= 0 && t.StorageFreeBytes <= t.StorageTotalBytes &&
 		(t.BatteryLevelPercent == nil || (*t.BatteryLevelPercent >= 0 && *t.BatteryLevelPercent <= 100)) &&
-		(t.BatteryTemperatureC == nil || (*t.BatteryTemperatureC >= -100 && *t.BatteryTemperatureC <= 200))
+		(t.BatteryTemperatureC == nil || (*t.BatteryTemperatureC >= -100 && *t.BatteryTemperatureC <= 200)) &&
+		validProcessorTemperature(t.CPUTemperatureC, t.CPUTemperatureSource)
 }
 
 func (s *server) enroll(w http.ResponseWriter, r *http.Request) error {
@@ -149,6 +153,7 @@ func (s *server) enroll(w http.ResponseWriter, r *http.Request) error {
 		Profile        struct {
 			Name           string
 			InstallationID string `json:"installationId"`
+			DeviceType     string `json:"deviceType"`
 		}
 	}
 	if err := readJSON(w, r, &in); err != nil {
@@ -157,6 +162,12 @@ func (s *server) enroll(w http.ResponseWriter, r *http.Request) error {
 	installation, err := uuid.Parse(in.Profile.InstallationID)
 	name := strings.TrimSpace(in.Profile.Name)
 	code := strings.TrimSpace(in.EnrollmentCode)
+	if in.Profile.DeviceType == "" {
+		in.Profile.DeviceType = "UNSPECIFIED"
+	}
+	if !validDeviceType(in.Profile.DeviceType) {
+		return invalid("Tipe perangkat tidak valid")
+	}
 	if err != nil || !validText(name, 64) || !in.metadata.valid() || len(in.AllowedActions) == 0 {
 		return invalid("Profil atau allowlist perangkat tidak valid")
 	}
@@ -219,6 +230,15 @@ func (s *server) enroll(w http.ResponseWriter, r *http.Request) error {
 			}
 			if result.RowsAffected() != 1 {
 				return conflict("Instalasi ini sudah terdaftar")
+			}
+		}
+		if in.Profile.DeviceType != "UNSPECIFIED" {
+			typedID := id
+			if targetDevice != nil {
+				typedID = *targetDevice
+			}
+			if _, err := tx.Exec(ctx, "UPDATE devices SET device_type=$2 WHERE id=$1", typedID, in.Profile.DeviceType); err != nil {
+				return err
 			}
 		}
 		if _, err = tx.Exec(ctx, "UPDATE enrollment_codes SET used_count=used_count+1 WHERE code_hash=$1", codeHash); err != nil {
@@ -347,6 +367,11 @@ func (s *server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	t := in.Telemetry
+	if t.BatteryPresent != nil && !*t.BatteryPresent {
+		t.BatteryLevelPercent = nil
+		t.BatteryTemperatureC = nil
+		t.Charging = nil
+	}
 	ctx := r.Context()
 	out := M{"serverTime": time.Now().UTC(), "nextHeartbeatSeconds": 30}
 	if r.Header.Get("X-VendGuard-Remote-Readiness") == "1" {
@@ -366,9 +391,9 @@ func (s *server) heartbeat(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `INSERT INTO telemetry(device_id,memory_free_bytes,memory_total_bytes,
-			storage_free_bytes,storage_total_bytes,battery_level_percent,battery_temperature_c,charging)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, id, t.MemoryFreeBytes, t.MemoryTotalBytes, t.StorageFreeBytes, t.StorageTotalBytes,
-			t.BatteryLevelPercent, t.BatteryTemperatureC, t.Charging); err != nil {
+			storage_free_bytes,storage_total_bytes,battery_level_percent,battery_temperature_c,charging,battery_present,cpu_temperature_c,cpu_temperature_source)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,NULLIF($11,''))`, id, t.MemoryFreeBytes, t.MemoryTotalBytes, t.StorageFreeBytes, t.StorageTotalBytes,
+			t.BatteryLevelPercent, t.BatteryTemperatureC, t.Charging, t.BatteryPresent, t.CPUTemperatureC, t.CPUTemperatureSource); err != nil {
 			return err
 		}
 		if in.MachineTelemetry != nil && (in.MachineTelemetry.DoorStatus != "" || in.MachineTelemetry.TemperatureDisplay != "") {
@@ -504,14 +529,16 @@ func (s *server) createAction(w http.ResponseWriter, r *http.Request, actor user
 const deviceSelect = `SELECT jsonb_strip_nulls(jsonb_build_object(
 	'id',d.id,'name',d.name,'installationId',d.installation_id,'locationId',COALESCE(l.id::text,''),'locationName',COALESCE(l.name,''),
 	'storeId',COALESCE(s.id::text,''),'storeName',COALESCE(s.name,''),'sdkVersion',d.sdk_version,'androidVersion',d.android_version,
-	'model',d.model,'allowedActions',d.allowed_actions,'lastSeen',d.last_seen,
+	'model',d.model,'deviceType',d.device_type,'allowedActions',d.allowed_actions,'lastSeen',d.last_seen,
 	'online',COALESCE(d.last_seen>=now()-make_interval(secs=>$1::int),false) AND NOT d.recovery_pending,
+	'connectionOnline',` + presenceOnlineSQL + `,'connectionRealtime',` + presenceRealtimeSQL + `,
 	'recoveryPending',d.recovery_pending,
 	'remoteReadiness',d.remote_readiness,
 	'telemetry',CASE WHEN t.id IS NOT NULL THEN jsonb_build_object('recordedAt',t.recorded_at,
 	'memoryFreeBytes',t.memory_free_bytes,'memoryTotalBytes',t.memory_total_bytes,
 	'storageFreeBytes',t.storage_free_bytes,'storageTotalBytes',t.storage_total_bytes,
-	'batteryLevelPercent',t.battery_level_percent,'batteryTemperatureC',t.battery_temperature_c,'charging',t.charging) END,
+	'batteryLevelPercent',t.battery_level_percent,'batteryTemperatureC',t.battery_temperature_c,'charging',t.charging,
+	'batteryPresent',t.battery_present,'cpuTemperatureC',t.cpu_temperature_c,'cpuTemperatureSource',t.cpu_temperature_source) END,
 	'lastAction',CASE WHEN a.id IS NOT NULL THEN jsonb_build_object('id',a.id,'type',a.action_type,
 	'status',CASE WHEN a.status IN ('PENDING','DELIVERED') AND a.expires_at<=now() THEN 'EXPIRED' ELSE a.status END,
 	'requestedAt',a.requested_at,'expiresAt',a.expires_at,'resultMessage',a.result_message) END,
@@ -519,12 +546,15 @@ const deviceSelect = `SELECT jsonb_strip_nulls(jsonb_build_object(
 	'source',sd.source,'lifeTimeAUsedPercent',sd.life_time_a_used_percent,'lifeTimeBUsedPercent',sd.life_time_b_used_percent,
 	'preEolInfo',sd.pre_eol_info,'detail',sd.detail) END,
 	'machineTelemetry',CASE WHEN mt.recorded_at IS NOT NULL THEN jsonb_build_object('recordedAt',mt.recorded_at,
-	'source',mt.source,'doorStatus',mt.door_status,'temperatureDisplay',mt.temperature_display) END
+	'source',mt.source,'doorStatus',mt.door_status,'temperatureDisplay',mt.temperature_display) END,
+	'hardwareCheckup',CASE WHEN hc.received_at IS NOT NULL THEN jsonb_build_object('receivedAt',hc.received_at,'results',hc.results) END
 	)) FROM devices d LEFT JOIN locations l ON l.id=d.location_id LEFT JOIN stores s ON s.id=l.store_id
 	LEFT JOIN LATERAL(SELECT * FROM telemetry WHERE device_id=d.id ORDER BY recorded_at DESC,id DESC LIMIT 1)t ON true
 	LEFT JOIN LATERAL(SELECT * FROM device_actions WHERE device_id=d.id ORDER BY requested_at DESC LIMIT 1)a ON true
 	LEFT JOIN device_storage_diagnostics sd ON sd.device_id=d.id
 	LEFT JOIN device_machine_telemetry mt ON mt.device_id=d.id
+	LEFT JOIN device_hardware_checkups hc ON hc.device_id=d.id
+	LEFT JOIN device_presence dp ON dp.device_id=d.id AND dp.last_seen>=d.enrolled_at
 	WHERE d.revoked_at IS NULL`
 
 func (s *server) devices(w http.ResponseWriter, r *http.Request, _ user) error {

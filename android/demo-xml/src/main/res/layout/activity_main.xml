@@ -9,15 +9,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical"
         android:paddingBottom="24dp">
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="VendGuard"
-            android:padding="18dp"
-            android:background="#101579"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+        <include layout="@layout/vendguard_brand" />
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -35,59 +27,7 @@
                 android:layout_height="wrap_content"
                 android:textColor="#14172D"
                 android:visibility="gone" />
-            <LinearLayout
-                android:id="@+id/enrollmentForm"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical">
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="Daftarkan perangkat"
-                    android:textColor="#14172D"
-                    android:textSize="23sp"
-                    android:textStyle="bold" />
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Gunakan kode pendaftaran atau pemulihan dari admin VendGuard."
-                    android:textColor="#474E69" />
-                <EditText
-                    android:id="@+id/machineName"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:padding="14dp"
-                    android:minHeight="56dp"
-                    android:background="@drawable/field"
-                    android:textColorHint="#474E69"
-                    android:hint="Nama mesin"
-                    android:singleLine="true"
-                    android:inputType="textCapWords"
-                    android:maxLength="64" />
-                <EditText
-                    android:id="@+id/enrollmentCode"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:padding="14dp"
-                    android:minHeight="56dp"
-                    android:background="@drawable/field"
-                    android:textColorHint="#474E69"
-                    android:hint="Kode pendaftaran"
-                    android:singleLine="true"
-                    android:inputType="textNoSuggestions"
-                    android:saveEnabled="false" />
-                <Button style="@style/Action"
-                    android:id="@+id/enrollButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:background="@drawable/primary"
-                    android:textColor="#FFFFFF"
-                    android:text="Daftarkan perangkat" />
-            </LinearLayout>
+            <include layout="@layout/enrollment_form" />
             <TextView
                 android:id="@+id/statusText"
                 android:layout_width="match_parent"
@@ -161,7 +101,7 @@
                 android:layout_height="wrap_content"
                 android:paddingTop="12dp"
                 android:accessibilityLiveRegion="polite"
-                android:text="eMMC diperiksa otomatis setelah pendaftaran." />
+                android:text="Kesehatan eMMC/UFS diperiksa otomatis setelah pendaftaran." />
             <Button style="@style/Action"
                 android:id="@+id/shareButton"
                 android:layout_width="match_parent"

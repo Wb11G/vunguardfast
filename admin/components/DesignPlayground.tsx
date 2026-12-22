@@ -1,6 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { Choice } from "./atoms/Choice";
+import { Mark } from "./atoms/Mark";
+import { ColorField } from "./atoms/ColorField";
+import { ValidatedForm } from "./molecules/ValidatedForm";
 import { useEffect, useState } from "react";
 import { defaults, pilotAttrs, pilotStorage, presets, readSettings, variations } from "@/lib/design-pilot";
 import type { Settings } from "@/lib/design-pilot";
@@ -27,22 +31,6 @@ const options = {
   chart: { bars: "Batang", line: "Garis", values: "Angka" },
   component: { outlined: "Garis tepi", filled: "Isi" },
 } as const;
-
-function Choice({ label, value, choices, onChange }: {
-  label: string; value: string; choices: Record<string, string>; onChange: (value: string) => void;
-}) {
-  return <label>{label}<select value={value} onChange={(event) => onChange(event.target.value)}>
-    {Object.entries(choices).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-  </select></label>;
-}
-
-function Mark({ solid = false, shape = "device" }: { solid?: boolean; shape?: "device" | "fleet" | "site" }) {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" fill={solid ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8">
-    {shape === "device" ? <rect x="7" y="3" width="10" height="18" rx="2" /> :
-      shape === "site" ? <path d="M12 21s6-5 6-11a6 6 0 1 0-12 0c0 6 6 11 6 11Z" /> :
-      <><rect x="3" y="4" width="7" height="16" rx="2" /><rect x="14" y="4" width="7" height="16" rx="2" /></>}
-  </svg>;
-}
 
 export function DesignPlayground() {
   const [settings, setSettings] = useState(defaults);
@@ -78,8 +66,8 @@ export function DesignPlayground() {
           }} />
         {choice("appearance", "Tampilan")}
         <div className="vg-color-controls">
-          <label>Primer<input type="color" value={settings.primary} onChange={(event) => set("primary", event.target.value)} /></label>
-          <label>Aksen<input type="color" value={settings.accent} onChange={(event) => set("accent", event.target.value)} /></label>
+          <ColorField label="Primer" value={settings.primary} onValueChange={value => set("primary", value)} />
+          <ColorField label="Aksen" value={settings.accent} onValueChange={value => set("accent", value)} />
         </div>
         {choice("type", "Tipografi")}
         {choice("density", "Kepadatan")}
@@ -177,13 +165,13 @@ function WebPreview({ settings }: { settings: Settings }) {
       {room === "inventory" && <>
         <h3>Toko dan lokasi</h3>
         <ul className="vg-example-sites">{sites.map((name) => <li key={name}>{name}</li>)}</ul>
-        <form className="vg-preview-filter" onSubmit={(event) => {
+        <ValidatedForm className="vg-preview-filter" onSubmit={(event) => {
           event.preventDefault();
           const value = site.trim();
           if (!value) return;
           if (sites.some((name) => name.toLowerCase() === value.toLowerCase())) { setFeedback("Lokasi contoh sudah ada."); return; }
           setSites([...sites, value]); setSite(""); setFeedback("Lokasi contoh ditambahkan.");
-        }}><label>Nama lokasi contoh<input value={site} onChange={(event) => setSite(event.target.value)} required /></label><button className="vg-action">Tambah lokasi</button></form>
+        }}><label>Nama lokasi contoh<input value={site} onChange={(event) => setSite(event.target.value)} required /></label><button className="vg-action">Tambah lokasi</button></ValidatedForm>
         <form className="vg-preview-filter" onSubmit={(event) => {
           event.preventDefault(); setGenerated("DEMO-" + (sites.indexOf(enrollmentSite) + 101)); setFeedback("Kode contoh dibuat.");
         }}>
@@ -219,11 +207,11 @@ function MobilePreview() {
         {!registered && <button className="vg-action" onClick={() => setTab("Setup")}>Siapkan perangkat</button>}
         {registered && <button onClick={() => { setTab("Dukungan"); setFeedback("RAM bebas 63% · Suhu 34 °C (contoh)"); }}>Lihat telemetri</button>}</>}
       {tab === "Setup" && <><h3>Setup perangkat</h3>{registered ? <p>Perangkat sudah terdaftar pada pratinjau.</p> :
-        <form onSubmit={(event) => { event.preventDefault(); if (name.trim() && code.trim()) { setRegistered(true); setTab("Status"); } }}>
+        <ValidatedForm onSubmit={(event) => { event.preventDefault(); if (name.trim() && code.trim()) { setRegistered(true); setTab("Status"); } }}>
           <label>Nama mesin<input required value={name} onChange={(event) => setName(event.target.value)} /></label>
           <label>Kode enrollment contoh<input required value={code} onChange={(event) => setCode(event.target.value)} /></label>
           <button className="vg-action">Daftarkan perangkat</button>
-        </form>}</>}
+        </ValidatedForm>}</>}
       {tab === "Dukungan" && <><h3>Dukungan perangkat</h3><button onClick={() => setFeedback("Meminta dialog berbagi layar (simulasi).")}>Berbagi layar</button>
         <button onClick={() => setFeedback("Layar pemeliharaan lokal (simulasi).")}>Pemeliharaan</button>
         <button onClick={() => setFeedback("RAM bebas 63% · Suhu 34 °C (contoh)")}>Telemetri</button>

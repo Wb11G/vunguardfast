@@ -32,6 +32,36 @@ func TestValidation(t *testing.T) {
 	if roleRank("VIEWER") >= roleRank("OPERATOR") || roleRank("ADMIN") <= roleRank("OPERATOR") {
 		t.Fatal("hierarki peran salah")
 	}
+	intPtr := func(v int) *int { return &v }
+	validUfs := storageDiagnostic{
+		Source:               "SYSFS_ROOT",
+		LifeTimeAUsedPercent: intPtr(100),
+		LifeTimeBUsedPercent: intPtr(30),
+		PreEOLInfo:           intPtr(2),
+		Detail:               "UFS 3.1: A=100% (>100% terlampaui) · B=30% · Pre-EOL=Perhatian (80%+)",
+	}
+	if !validUfs.valid() {
+		t.Fatal("diagnostik penyimpanan UFS valid ditolak")
+	}
+	validUnavailable := storageDiagnostic{
+		Source: "UNAVAILABLE",
+		Detail: "Node sysfs eMMC/UFS tidak terbaca tanpa akses root",
+	}
+	if !validUnavailable.valid() {
+		t.Fatal("diagnostik penyimpanan UNAVAILABLE valid ditolak")
+	}
+	invalidCases := []storageDiagnostic{
+		{Source: "SYSFS_ROOT", LifeTimeAUsedPercent: intPtr(15)},
+		{Source: "SYSFS_ROOT", LifeTimeBUsedPercent: intPtr(110)},
+		{Source: "SYSFS_ROOT", PreEOLInfo: intPtr(4)},
+		{Source: "SYSFS_USER", Detail: strings.Repeat("a", 161)},
+		{Source: "UNAVAILABLE", PreEOLInfo: intPtr(1)},
+	}
+	for i, tc := range invalidCases {
+		if tc.valid() {
+			t.Fatalf("diagnostik penyimpanan tidak valid #%d diterima", i)
+		}
+	}
 }
 
 func TestScreenSessionFollowsViewer(t *testing.T) {
@@ -728,5 +758,132 @@ func exerciseFleet(t *testing.T, legacy bool) {
 	}
 	if err := db.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE action='DEVICE_LOCATION_ASSIGNED' AND target_id=$1`, uid).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("audit penempatan: %d, %v", count, err)
+	}
+	req("DELETE", unitPath, nil, viewer, "", 403)
+	req("POST", unitPath+"/type", M{"deviceType": "KIOSK"}, viewer, "", 403)
+	req("POST", unitPath+"/type", M{"deviceType": "UNKNOWN"}, token, "", 400)
+	req("POST", unitPath+"/type", M{"deviceType": "VENDING"}, token, "", 204)
+	if field(req("GET", unitPath, nil, viewer, "", 200), "deviceType") != "VENDING" {
+		t.Fatal("tipe vending tidak tersimpan")
+	}
+	req("POST", unitPath+"/type", M{"deviceType": "KIOSK"}, token, "", 204)
+	if field(req("GET", unitPath, nil, viewer, "", 200), "deviceType") != "KIOSK" {
+		t.Fatal("tipe kiosk tidak tersimpan")
+	}
+	checkupPath := "/api/v1/device/diagnostics/checkup"
+	report := M{"reportId": uuid.NewString(), "results": []M{
+		{"test": "DISPLAY", "status": "PASSED"}, {"test": "TOUCH", "status": "FAILED"},
+		{"test": "BATTERY_DRAIN", "status": "UNAVAILABLE"},
+	}}
+	req("POST", checkupPath, report, "wrong-token", uid, 401)
+	req("POST", checkupPath, M{"reportId": uuid.NewString(), "results": []M{{"test": "TOUCH", "status": "INVALID"}}}, ukey, uid, 400)
+	req("POST", checkupPath, M{"reportId": uuid.NewString(), "results": []M{{"test": "TOUCH", "status": "PASSED"}, {"test": "TOUCH", "status": "FAILED"}}}, ukey, uid, 400)
+	req("POST", checkupPath, report, ukey, uid, 204)
+	req("POST", checkupPath, report, ukey, uid, 204)
+	var checkup hardwareCheckupReport
+	if err := json.Unmarshal(req("GET", unitPath, nil, viewer, "", 200)["hardwareCheckup"], &checkup); err != nil || len(checkup.Results) != 3 || checkup.Results[1].Status != "FAILED" {
+		t.Fatalf("hasil checkup: %+v, %v", checkup, err)
+	}
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM audit_logs WHERE action='DEVICE_CHECKUP_REPORTED' AND target_id=$1", uid).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("audit checkup: %d, %v", count, err)
+	}
+	metricInput := meta["telemetry"].(M)
+	metricInput["batteryPresent"] = false
+	metricInput["cpuTemperatureC"] = 56.5
+	metricInput["cpuTemperatureSource"] = "SYSFS_CPU"
+	req("POST", "/api/v1/device/heartbeat", meta, ukey, uid, 200)
+	var metricResult telemetry
+	if err := json.Unmarshal(req("GET", unitPath, nil, viewer, "", 200)["telemetry"], &metricResult); err != nil || metricResult.BatteryPresent == nil || *metricResult.BatteryPresent || metricResult.BatteryLevelPercent != nil || metricResult.BatteryTemperatureC != nil || metricResult.Charging != nil || metricResult.CPUTemperatureC == nil || *metricResult.CPUTemperatureC != 56.5 || metricResult.CPUTemperatureSource != "SYSFS_CPU" {
+		t.Fatalf("telemetri CPU/perangkat tanpa baterai: %+v, %v", metricResult, err)
+	}
+	presencePath := "/api/v1/device/presence"
+	legacyPresence := req("GET", unitPath, nil, viewer, "", 200)
+	if string(legacyPresence["connectionOnline"]) != "true" || string(legacyPresence["connectionRealtime"]) != "false" {
+		t.Fatal("fallback heartbeat perangkat lama tidak tersedia")
+	}
+	if _, err := db.Exec(ctx, "UPDATE devices SET enrolled_at=now()-interval '1 hour' WHERE id=$1", uid); err != nil {
+		t.Fatal(err)
+	}
+	req("POST", presencePath, M{}, "wrong-token", uid, 401)
+	req("POST", presencePath, M{}, ukey, uid, 204)
+	livePresence := req("GET", unitPath, nil, viewer, "", 200)
+	if string(livePresence["connectionOnline"]) != "true" || string(livePresence["connectionRealtime"]) != "true" {
+		t.Fatal("presence aktif tidak tampil di detail")
+	}
+	req("GET", "/api/v1/devices/presence", nil, "", "", 401)
+	presenceServer := httptest.NewServer(api)
+	presenceCtx, stopPresence := context.WithTimeout(ctx, 6*time.Second)
+	presenceRequest, err := http.NewRequestWithContext(presenceCtx, "GET", presenceServer.URL+"/api/v1/devices/presence", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	presenceRequest.Header.Set("Authorization", "Bearer "+viewer)
+	presenceResponse, err := presenceServer.Client().Do(presenceRequest)
+	if err != nil {
+		stopPresence()
+		presenceServer.Close()
+		t.Fatal(err)
+	}
+	defer presenceServer.Close()
+	defer stopPresence()
+	defer presenceResponse.Body.Close()
+	presenceScanner := bufio.NewScanner(presenceResponse.Body)
+	readPresence := func() presenceStatus {
+		t.Helper()
+		for presenceScanner.Scan() {
+			line := presenceScanner.Text()
+			if !strings.HasPrefix(line, "data: [") {
+				continue
+			}
+			var statuses []presenceStatus
+			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &statuses); err != nil {
+				t.Fatal(err)
+			}
+			for _, entry := range statuses {
+				if entry.ID == uid {
+					return entry
+				}
+			}
+		}
+		t.Fatalf("status SSE tidak ditemukan: %v", presenceScanner.Err())
+		return presenceStatus{}
+	}
+	if presenceResponse.StatusCode != 200 || !readPresence().Online {
+		t.Fatal("snapshot SSE awal salah")
+	}
+	if _, err := db.Exec(ctx, "UPDATE device_presence SET last_seen=now()-interval '7 seconds' WHERE device_id=$1", uid); err != nil {
+		t.Fatal(err)
+	}
+	if state := readPresence(); state.Online || !state.Realtime {
+		t.Fatal("perangkat yang berhenti mengirim presence tidak menjadi offline")
+	}
+	offlinePresence := req("GET", unitPath, nil, viewer, "", 200)
+	if string(offlinePresence["connectionOnline"]) != "false" || string(offlinePresence["online"]) != "true" {
+		t.Fatal("status tampilan dan heartbeat aksi tidak terjaga")
+	}
+	req("POST", presencePath, M{}, ukey, uid, 204)
+	if !readPresence().Online {
+		t.Fatal("perangkat yang terhubung kembali tidak menjadi online")
+	}
+	stopPresence()
+	presenceResponse.Body.Close()
+	presenceServer.Close()
+	req("DELETE", unitPath, nil, other, "", 403)
+	req("DELETE", unitPath, nil, token, "", 409)
+	if _, err := db.Exec(ctx, "UPDATE devices SET last_seen=now()-interval '2 hours' WHERE id=$1", uid); err != nil {
+		t.Fatal(err)
+	}
+	req("DELETE", unitPath, nil, token, "", 204)
+	req("GET", unitPath, nil, viewer, "", 404)
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM device_hardware_checkups WHERE device_id=$1", uid).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("checkup setelah penghapusan: %d, %v", count, err)
+	}
+	if err := db.QueryRow(ctx, "SELECT count(*) FROM device_presence WHERE device_id=$1", uid).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("presence setelah penghapusan: %d, %v", count, err)
+	}
+	req("POST", "/api/v1/device/heartbeat", meta, ukey, uid, 410)
+	req("POST", "/api/v1/device/heartbeat", meta, "wrong-token", uid, 401)
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM audit_logs WHERE action='DEVICE_DELETED' AND target_id=$1`, uid).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("audit penghapusan: %d, %v", count, err)
 	}
 }

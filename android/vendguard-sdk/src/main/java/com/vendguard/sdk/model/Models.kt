@@ -13,10 +13,10 @@ enum class VendGuardActionType {
 }
 
 @Serializable
-data class VendGuardProfile(val name: String)
+data class VendGuardProfile(val name: String, val deviceType: String = "UNSPECIFIED")
 
 @Serializable
-internal data class EnrollmentProfile(val name: String, val installationId: String)
+internal data class EnrollmentProfile(val name: String, val installationId: String, val deviceType: String = "UNSPECIFIED")
 
 @Serializable
 internal data class EnrollmentRequest(
@@ -40,6 +40,9 @@ data class VendGuardTelemetry(
     val batteryLevelPercent: Int? = null,
     val batteryTemperatureC: Double? = null,
     val charging: Boolean? = null,
+    val batteryPresent: Boolean? = null,
+    val cpuTemperatureC: Double? = null,
+    val cpuTemperatureSource: String? = null,
 )
 
 /** Values forwarded from the host vending app's existing controller callback. */
@@ -125,5 +128,5 @@ data class VendGuardActionResult(val success: Boolean, val message: String) {
     }
 }
 
-enum class VendGuardConnectionState { STOPPED, CONNECTING, ONLINE, BACKING_OFF }
+enum class VendGuardConnectionState { STOPPED, CONNECTING, ONLINE, BACKING_OFF, DELETED }
 

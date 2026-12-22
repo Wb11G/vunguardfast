@@ -25,9 +25,9 @@ object ScreenShareConsent {
 
     fun isTier1RootReady(context: Context): Boolean = PrivilegedCaptureBridge.isRootReady(context)
 
-    /** Start from a visible host Activity after enrollment; the service survives Home. */
+    /** Start from a visible host Activity or boot receiver; handles delayed Keystore unlock after boot. */
     fun startBackgroundMonitoring(context: Context) {
-        if (VendGuardEnrollment.load(context) == null) return
+        if (VendGuardEnrollment.load(context) == null && !VendGuardEnrollment.hasSavedRegistration(context)) return
         runCatching { BackgroundReliability.scheduleRecovery(context) }
             .onFailure { android.util.Log.w("VendGuard", "Penjadwalan monitor tidak tersedia") }
         try {

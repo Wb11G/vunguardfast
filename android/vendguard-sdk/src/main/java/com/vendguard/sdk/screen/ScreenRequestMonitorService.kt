@@ -39,7 +39,8 @@ class ScreenRequestMonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val registration = VendGuardEnrollment.load(this) ?: run {
+        val loaded = VendGuardEnrollment.load(this)
+        if (loaded == null && !VendGuardEnrollment.hasSavedRegistration(this)) {
             running = false
             stopSelf(startId)
             return START_NOT_STICKY
@@ -65,13 +66,29 @@ class ScreenRequestMonitorService : Service() {
             return START_NOT_STICKY
         }
         running = true
-        if (monitorJob?.isActive != true || monitorRegistration != registration) {
+        if (monitorJob?.isActive != true || (loaded != null && monitorRegistration != loaded)) {
             monitorJob?.cancel()
             manager.cancel(REQUEST_ID)
             lastSuccessfulPoll = null
-            monitorRegistration = registration
+            monitorRegistration = loaded
             monitorJob = scope.launch {
-                val relay = ScreenRelayClient(registration)
+                var activeReg = loaded
+                var retrySeconds = 1L
+                while (isActive && activeReg == null) {
+                    if (!VendGuardEnrollment.hasSavedRegistration(this@ScreenRequestMonitorService)) {
+                        running = false
+                        stopSelf(startId)
+                        return@launch
+                    }
+                    activeReg = VendGuardEnrollment.load(this@ScreenRequestMonitorService)
+                    if (activeReg == null) {
+                        delay(retrySeconds * 1_000L)
+                        retrySeconds = (retrySeconds * 2).coerceAtMost(30L)
+                    }
+                }
+                val reg = activeReg ?: return@launch
+                monitorRegistration = reg
+                val relay = ScreenRelayClient(reg)
                 var lastRequestId: String? = null
                 var lastTier1AttemptAt = 0L
                 while (isActive) {

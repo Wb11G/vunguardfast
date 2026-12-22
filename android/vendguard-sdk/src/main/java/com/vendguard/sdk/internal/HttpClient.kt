@@ -13,6 +13,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+internal class VendGuardHttpException(val status: Int, message: String) : IOException(message)
+
 internal class HttpClient(private val baseUrl: String, timeoutSeconds: Long = 20, retry: Boolean = true) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(minOf(10, timeoutSeconds), TimeUnit.SECONDS)
@@ -58,7 +60,7 @@ internal class HttpClient(private val baseUrl: String, timeoutSeconds: Long = 20
                         if (!continuation.isActive) return
                         if (it.isSuccessful) continuation.resume(body)
                         else continuation.resumeWithException(
-                            IOException("VendGuard HTTP ${it.code}: ${body.take(240)}"),
+                            VendGuardHttpException(it.code, "VendGuard HTTP ${it.code}: ${body.take(240)}"),
                         )
                     }
                 } catch (e: IOException) {

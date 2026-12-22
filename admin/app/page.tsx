@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/molecules/PageHeader";
 import { remoteStatus } from "@/lib/remote-status";
 
 import Link from "next/link";
@@ -11,10 +12,16 @@ import { MetricBar } from "@/components/MetricBar";
 import { useSession } from "@/components/useSession";
 import { api, formatBytes, relativeTime } from "@/lib/api";
 import type { Device } from "@/lib/types";
+import { checkupLabel, checkupSummary } from "@/lib/hardware-checkup";
+import { batteryDisplay, cpuTemperatureDisplay, CPU_WARNING_C } from "@/lib/telemetry";
+import { useLivePresence } from "@/components/useLivePresence";
+import { isConnectionOnline, withDevicePresence } from "@/lib/device-presence";
 
 export default function FleetPage() {
   const { user, loading } = useSession();
-  const [devices, setDevices] = useState<Device[]>([]);
+  const [rawDevices, setDevices] = useState<Device[]>([]);
+  const presence = useLivePresence(Boolean(user));
+  const devices = useMemo(() => rawDevices.map(device => withDevicePresence(device, presence)), [rawDevices, presence]);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState("");
   const { active, settings } = useDesignPilot();
@@ -22,7 +29,7 @@ export default function FleetPage() {
   const [connection, setConnection] = useState("all");
   const query = search.trim().toLocaleLowerCase("id");
   const visible = active ? devices.filter((device) =>
-    (connection === "all" || device.online === (connection === "online")) &&
+    (connection === "all" || isConnectionOnline(device) === (connection === "online")) &&
     [device.name, device.storeName, device.locationName].some((value) => value.toLocaleLowerCase("id").includes(query))
   ) : devices;
   const groups = new Map<string, Device[]>();
@@ -48,8 +55,8 @@ export default function FleetPage() {
   const summary = useMemo(() => ({
     total: devices.length,
     unassigned: devices.filter(device => !device.locationId).length,
-    online: devices.filter((device) => device.online).length,
-    hot: devices.filter((device) => (device.telemetry?.batteryTemperatureC ?? 0) >= 45).length,
+    online: devices.filter(isConnectionOnline).length,
+    hot: devices.filter((device) => (device.telemetry?.cpuTemperatureC ?? 0) >= CPU_WARNING_C).length,
     lowStorage: devices.filter((device) => {
       const metric = device.telemetry;
       return metric ? metric.storageFreeBytes / metric.storageTotalBytes < 0.1 : false;
@@ -61,19 +68,21 @@ export default function FleetPage() {
     return (
       <Link href={active ? pilotHref(`/devices/${device.id}`) : `/devices/${device.id}`} className="deviceCard" key={device.id}>
         <div className="deviceTop">
-          <span className={device.online ? "status online" : "status offline"}>{device.online ? "Online" : "Offline"}</span>
+          <span className={isConnectionOnline(device) ? "status online" : "status offline"}>{isConnectionOnline(device) ? "Online" : "Offline"}</span>
           <small>{relativeTime(device.lastSeen)}</small>
         </div>
         <h2>{device.name}</h2>
-        {device.online && device.remoteReadiness?.hostView && <small>{remoteStatus(device).host}</small>}
+        <small>{device.deviceType === "KIOSK" ? "Kiosk" : device.deviceType === "VENDING" ? "Vending" : "Belum ditentukan"}</small>
+        <small className={checkupSummary(device.hardwareCheckup).counts.FAILED ? "warn" : ""}>{checkupLabel(device.hardwareCheckup)}</small>
+        {isConnectionOnline(device) && device.remoteReadiness?.hostView && <small>{remoteStatus(device).host}</small>}
         <p>{device.locationId ? device.storeName + " · " + device.locationName : "Belum ditempatkan"}</p>
         <div className="metricPair">
           <MetricBar label="RAM bebas" value={metric?.memoryFreeBytes} total={metric?.memoryTotalBytes} />
           <MetricBar label="Storage bebas" value={metric?.storageFreeBytes} total={metric?.storageTotalBytes} />
         </div>
         <div className="deviceFacts">
-          <span><small>Baterai</small>{metric?.batteryLevelPercent ?? "–"}{metric?.batteryLevelPercent !== undefined && "%"}</span>
-          <span><small>Suhu</small>{metric?.batteryTemperatureC?.toFixed(1) ?? "–"}{metric?.batteryTemperatureC !== undefined && "°C"}</span>
+          <span><small>Baterai</small>{batteryDisplay(metric)}</span>
+          <span><small>Suhu CPU/SoC</small>{cpuTemperatureDisplay(metric)}</span>
           <span><small>Storage</small>{formatBytes(metric?.storageFreeBytes)}</span>
         </div>
       </Link>
@@ -83,10 +92,10 @@ export default function FleetPage() {
   if (loading || !user) return <div className="centerMessage">Memuat sesi…</div>;
   return (
     <AdminShell user={user}>
-      <header className="pageHeader">
+      <PageHeader>
         <h1>Armada</h1>
         <button className="secondaryButton" onClick={load}>Segarkan</button>
-      </header>
+      </PageHeader>
       {error && <p className="errorBanner" role="alert">{error}</p>}
       {user.role === "ADMIN" && summary.unassigned > 0 && <div className="setupNotice">
         <span>{summary.unassigned} mesin belum ditempatkan</span><Link className="textLink" href="/setup#penempatan">Atur penempatan</Link>
@@ -108,8 +117,8 @@ export default function FleetPage() {
         </label>
       </div>
       {loaded && <div className="fleetMeta">
-        <span role="status">{visible.length} dari {summary.total} perangkat · Diperbarui tiap 15 detik</span>
-        <span>Suhu ≥45 °C <b className={summary.hot ? "warn" : ""}>{summary.hot}</b>
+        <span role="status">{visible.length} dari {summary.total} perangkat · Status koneksi langsung · Data tiap 15 detik</span>
+        <span>CPU/SoC ≥{CPU_WARNING_C} °C <b className={summary.hot ? "warn" : ""}>{summary.hot}</b>
           <span className="divider"/>Penyimpanan &lt;10% <b className={summary.lowStorage ? "warn" : ""}>{summary.lowStorage}</b>
         </span>
       </div>}
@@ -118,23 +127,24 @@ export default function FleetPage() {
         <div className="fleetList">
           <div className="fleetRow fleetHead" aria-hidden="true">
             <span>Mesin</span><span>Toko / lokasi</span><span>Status</span><span>Heartbeat</span>
-            <span>RAM bebas</span><span>Ruang bebas</span><span>Baterai</span>
+            <span>RAM bebas</span><span>Ruang bebas</span><span>Baterai / CPU</span>
           </div>
           {visible.map(device => {
             const t = device.telemetry;
             const low = t && t.storageFreeBytes / t.storageTotalBytes < 0.1;
             return <Link className="fleetRow machine" key={device.id} href={pilotHref("/devices/" + device.id)}>
-              <strong>{device.name}{device.online && device.remoteReadiness?.hostView &&
-                <small className="hostViewLabel">{remoteStatus(device).host}</small>}</strong>
+              <strong>{device.name}<small>{device.deviceType === "KIOSK" ? "Kiosk" : device.deviceType === "VENDING" ? "Vending" : "Belum ditentukan"}</small>{isConnectionOnline(device) && device.remoteReadiness?.hostView &&
+                <small className="hostViewLabel">{remoteStatus(device).host}</small>}
+                <small className={checkupSummary(device.hardwareCheckup).counts.FAILED ? "warn" : ""}>{checkupLabel(device.hardwareCheckup)}</small></strong>
               <span className="site">{device.locationId ? <>{device.storeName}<small>{device.locationName}</small></> : <span className="pendingSite">Belum ditempatkan</span>}</span>
-              <span className={device.online ? "status online" : "status offline"}>{device.online ? "Online" : "Offline"}</span>
+              <span className={isConnectionOnline(device) ? "status online" : "status offline"}>{isConnectionOnline(device) ? "Online" : "Offline"}</span>
               <span className="beat">{relativeTime(device.lastSeen)}</span>
               <span className="measure"><small>RAM bebas </small>{formatBytes(t?.memoryFreeBytes)}
                 {t && <small>dari {formatBytes(t.memoryTotalBytes)}</small>}</span>
               <span className="measure"><small>Ruang bebas </small><span className={low ? "warn" : ""}>{formatBytes(t?.storageFreeBytes)}</span>
                 {t && <small>dari {formatBytes(t.storageTotalBytes)}</small>}</span>
-              <span className="measure"><small>Baterai </small>{t?.batteryLevelPercent == null ? "–" : t.batteryLevelPercent + "%"}
-                <small className={(t?.batteryTemperatureC ?? 0) >= 45 ? "warn" : ""}>{t?.batteryTemperatureC == null ? "–" : t.batteryTemperatureC.toFixed(1) + " °C"}</small></span>
+              <span className="measure"><small>Baterai </small>{batteryDisplay(t)}
+                <small className={(t?.cpuTemperatureC ?? 0) >= CPU_WARNING_C ? "warn" : ""}>CPU/SoC {cpuTemperatureDisplay(t)}</small></span>
               <span aria-hidden="true" className="chevron">›</span>
             </Link>;
           })}

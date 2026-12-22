@@ -7,6 +7,9 @@ param(
     [string]$ApkPath,
     [switch]$ConfigurePermissions,
     [switch]$SetDeviceOwner,
+    [switch]$InstallAsSystemApp,
+    [switch]$ProtectUninstall,
+    [switch]$Reboot,
     [switch]$DryRun,
     [switch]$OpenApp
 )
@@ -90,6 +93,10 @@ if ($ApkPath) {
     }
 }
 
+if ($ProtectUninstall) {
+    $SetDeviceOwner = $true
+}
+
 $packagePath = Invoke-AdbCheck @('-s', $serial, 'shell', 'pm', 'path', $PackageName)
 if ($packagePath -notmatch '(?m)^package:') {
     throw "Paket $PackageName belum terpasang pada $model."
@@ -98,22 +105,122 @@ if ($packagePath -notmatch '(?m)^package:') {
 $suCheck = Invoke-AdbOptional @('-s', $serial, 'shell', 'su -c id')
 $hasRoot = ($suCheck.ExitCode -eq 0 -and $suCheck.Output -match 'uid=0')
 $adbTcp = (Invoke-AdbOptional @('-s', $serial, 'shell', 'getprop', 'service.adb.tcp.port')).Output
+$isSystemPkg = ((Invoke-AdbOptional @('-s', $serial, 'shell', 'pm', 'list', 'packages', '-s', $PackageName)).Output -match ('(?m)^package:' + [regex]::Escape($PackageName) + '\s*$'))
+$devicePolicyDump = (Invoke-AdbOptional @('-s', $serial, 'shell', 'dumpsys', 'device_policy')).Output
+$isDeviceOwnerNow = ($devicePolicyDump -match ([regex]::Escape($PackageName)))
+
+if ($ProtectUninstall -and $hasRoot -and -not $isSystemPkg) {
+    $InstallAsSystemApp = $true
+}
 
 Write-Host "Perangkat $model (API $apiLevel), paket $PackageName terpasang."
 Write-Host "Firmware: $firmware"
 Write-Host ("Status root (su): " + $(if ($hasRoot) { 'TERSEDIA (calon Tier 1 tanpa popup)' } else { 'Tidak tersedia / ditolak (gunakan Tier 2)' }))
+Write-Host ("Status App Sistem: " + $(if ($isSystemPkg) { 'YA (/system/app · tidak bisa di-uninstall biasa)' } elseif ($isDeviceOwnerNow) { 'App Pengguna · Device Owner terdeteksi' } else { 'TIDAK (masih app pengguna biasa / bisa di-uninstall)' }))
 if ($adbTcp) { Write-Host "service.adb.tcp.port: $adbTcp" }
-if ($WhatIfPreference) { Write-Host 'Simulasi saja. Tidak ada pengaturan Android yang diubah.' }
+if ($WhatIfPreference) {
+    if ($SetDeviceOwner) { [void]$PSCmdlet.ShouldProcess("$PackageName pada $model", 'Tetapkan Device Owner + blokir uninstall') }
+    if ($InstallAsSystemApp) { [void]$PSCmdlet.ShouldProcess("$PackageName pada $model", 'Pasang APK sebagai App Sistem (/system/app atau modul Magisk)') }
+    Write-Host 'Simulasi saja. Tidak ada pengaturan Android yang diubah.'
+}
 
 if ($SetDeviceOwner -and $PSCmdlet.ShouldProcess("$PackageName pada $model", 'Tetapkan Device Owner VendGuard')) {
     $receiver = "$PackageName/com.vendguard.sdk.device.VendGuardDeviceAdminReceiver"
     $doResult = Invoke-AdbOptional @('-s', $serial, 'shell', 'dpm', 'set-device-owner', $receiver)
     if ($doResult.ExitCode -eq 0) {
-        Write-Host "Device Owner berhasil ditetapkan: $receiver"
+        Write-Host "Device Owner berhasil ditetapkan: $receiver (anti-uninstall otomatis aktif saat aplikasi dibuka)."
     } elseif ($doResult.Output -match 'already set|Already has a device owner') {
         Write-Host "Device Owner sudah terpasang sebelumnya."
     } else {
         Write-Warning "Gagal menetapkan Device Owner (pastikan tidak ada akun Google/pengguna lain di perangkat): $($doResult.Output)"
+    }
+}
+
+if ($InstallAsSystemApp -and $PSCmdlet.ShouldProcess("$PackageName pada $model", 'Promosikan APK menjadi App Sistem (/system/app atau modul Magisk)')) {
+    if (-not $hasRoot) {
+        Write-Warning 'InstallAsSystemApp memerlukan akses root (su). Untuk non-root gunakan -SetDeviceOwner.'
+    } else {
+        $srcApkLine = ($packagePath -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -like 'package:*base.apk' -or $_ -like 'package:*.apk' } | Select-Object -First 1)
+        $srcApk = $srcApkLine -replace '^package:', ''
+        $folderName = switch ($PackageName) {
+            'com.vendguard.agent' { 'VendGuardAgent' }
+            'com.vendguard.demo.compose' { 'VendGuardDemoCompose' }
+            'com.vendguard.demo.xml' { 'VendGuardDemoXml' }
+            default { 'VendGuard_' + ($PackageName -replace '[^A-Za-z0-9]', '_') }
+        }
+        $sysScript = @"
+SRC_APK='$srcApk'
+FOLDER='$folderName'
+SRC_DIR=`$(dirname "`$SRC_APK")
+SRC_LIB="`$SRC_DIR/lib"
+install_into_dir() {
+  TARGET_DIR="`$1"
+  mkdir -p "`$TARGET_DIR" || return 1
+  cp -f "`$SRC_APK" "`$TARGET_DIR/`$FOLDER.apk" || return 1
+  if [ -d "`$SRC_LIB" ]; then
+    rm -rf "`$TARGET_DIR/lib"
+    cp -rf "`$SRC_LIB" "`$TARGET_DIR/lib" || return 1
+    chmod -R 0755 "`$TARGET_DIR/lib" 2>/dev/null || true
+  fi
+  chmod 0755 "`$TARGET_DIR" || return 1
+  chmod 0644 "`$TARGET_DIR/`$FOLDER.apk" || return 1
+  chcon -R u:object_r:system_file:s0 "`$TARGET_DIR" 2>/dev/null || true
+  [ -s "`$TARGET_DIR/`$FOLDER.apk" ]
+}
+mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || mount -o rw,remount /system_root 2>/dev/null || true
+for BASE in /system/app /system_root/system/app; do
+  if [ -d "`$BASE" ]; then
+    mkdir -p "`$BASE/`$FOLDER" 2>/dev/null || true
+    if touch "`$BASE/`$FOLDER/.vg_write_test" 2>/dev/null; then
+      rm -f "`$BASE/`$FOLDER/.vg_write_test"
+      if install_into_dir "`$BASE/`$FOLDER"; then
+        sync
+        mount -o ro,remount /system 2>/dev/null || mount -o ro,remount / 2>/dev/null || mount -o ro,remount /system_root 2>/dev/null || true
+        echo "VG_MODE=DIRECT_SYSTEM_APP"
+        echo "VG_TARGET=`$BASE/`$FOLDER/`$FOLDER.apk"
+        exit 0
+      fi
+    fi
+  fi
+done
+if [ -d /data/adb/modules ]; then
+  MOD_DIR="/data/adb/modules/vendguard_system_app"
+  mkdir -p "`$MOD_DIR/system/app/`$FOLDER" || exit 1
+  rm -f "`$MOD_DIR/disable" "`$MOD_DIR/remove" 2>/dev/null || true
+  cat <<'EOF' > "`$MOD_DIR/module.prop"
+id=vendguard_system_app
+name=VendGuard System App
+version=v2.0
+versionCode=200
+author=VendGuard
+description=Memasang VendGuard sebagai aplikasi sistem agar tidak dapat di-uninstall secara biasa.
+EOF
+  if install_into_dir "`$MOD_DIR/system/app/`$FOLDER"; then
+    chmod 0755 "`$MOD_DIR" "`$MOD_DIR/system" "`$MOD_DIR/system/app" 2>/dev/null || true
+    chmod 0644 "`$MOD_DIR/module.prop" 2>/dev/null || true
+    sync
+    echo "VG_MODE=MAGISK_SYSTEMLESS"
+    echo "VG_TARGET=`$MOD_DIR/system/app/`$FOLDER/`$FOLDER.apk"
+    exit 0
+  fi
+fi
+echo "VG_MODE=READONLY_UNSUPPORTED"
+exit 2
+"@
+        $tmpScript = Join-Path $env:TEMP ("vg_sysapp_" + [guid]::NewGuid().ToString('N') + ".sh")
+        try {
+            [System.IO.File]::WriteAllText($tmpScript, ($sysScript -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
+            $null = Invoke-AdbCheck @('-s', $serial, 'push', $tmpScript, '/data/local/tmp/vg_sysapp.sh')
+            $sysRes = Invoke-AdbOptional @('-s', $serial, 'shell', 'su -c "sh /data/local/tmp/vg_sysapp.sh"')
+            $null = Invoke-AdbOptional @('-s', $serial, 'shell', 'rm -f /data/local/tmp/vg_sysapp.sh')
+            if ($sysRes.ExitCode -eq 0 -and $sysRes.Output -match 'VG_MODE=(DIRECT_SYSTEM_APP|MAGISK_SYSTEMLESS)') {
+                Write-Host "App Sistem disiapkan ($($Matches[1])). Reboot perangkat agar status App Sistem aktif di Android."
+            } else {
+                Write-Warning "Gagal memasang sebagai App Sistem: $($sysRes.Output)"
+            }
+        } finally {
+            if (Test-Path -LiteralPath $tmpScript) { Remove-Item -LiteralPath $tmpScript -Force -ErrorAction SilentlyContinue }
+        }
     }
 }
 
@@ -157,12 +264,21 @@ if ($OpenApp -and $PSCmdlet.ShouldProcess("$PackageName pada $model", 'Buka laya
     }
 }
 
+if ($Reboot -and $PSCmdlet.ShouldProcess("$model", 'Reboot perangkat untuk mengaktifkan App Sistem')) {
+    $null = Invoke-AdbCheck @('-s', $serial, 'reboot')
+    Write-Host "Perintah reboot dikirim ke $model. Tunggu perangkat menyala kembali."
+}
+
 Write-Host '--- Langkah verifikasi lapangan ---'
 if ($hasRoot) {
-    Write-Host '1. Unit ROOT (Tier 1): buka VendGuard, daftar, lalu ketuk "Aktifkan remote root (Tier 1)" (atau Cek kesehatan eMMC) untuk menyetujui izin su sekali.'
+    Write-Host '1. Unit ROOT (Tier 1): buka VendGuard (mis. com.vendguard.agent), daftar, dan setujui izin su sekali agar remote tanpa popup + cek eMMC root aktif otomatis.'
 } else {
     Write-Host '1. Unit NON-ROOT (Tier 2): pastikan Device Owner dan Kendali sentuh VendGuard aktif (gunakan -SetDeviceOwner -ConfigurePermissions bila perlu).'
 }
-Write-Host '2. Khusus unit demo, pilih Dukungan > Pilih beranda Android bila ingin membuka kiosk ini setelah boot.'
-Write-Host '3. Lepaskan USB. Reboot unit uji dan periksa Kesiapan setelah boot di web (pastikan jalur layar Tier 1 atau Tier 2).'
-Write-Host '4. Uji Aksi tanpa video > Diagnostik lalu Beranda aplikasi, dan uji Minta sesi layar dari web.'
+if ($PackageName -eq 'com.vendguard.agent') {
+    Write-Host '2. Mode Agen: setelah pendaftaran selesai, tekan "Jalankan di Latar Belakang" agar aplikasi kiosk utama (FASTMART Box) tetap di depan.'
+} else {
+    Write-Host '2. Khusus unit demo, pilih Dukungan > Pilih beranda Android bila ingin membuka kiosk ini setelah boot.'
+}
+Write-Host '3. Lepaskan USB. Reboot unit uji dan periksa Kesiapan setelah boot + Kesehatan eMMC di web.'
+Write-Host '4. Uji Aksi tanpa video > Perbarui status / Cek kesehatan sekarang, serta uji Minta sesi layar dari web.'

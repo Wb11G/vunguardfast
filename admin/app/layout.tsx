@@ -8,6 +8,7 @@ import "./operations.css";
 export const metadata: Metadata = {
   title: "VendGuard Admin",
   description: "Inventaris dan operasi perangkat kiosk yang dikelola",
+  icons: { icon: { url: "/fastmart-logo.png", type: "image/png" } },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

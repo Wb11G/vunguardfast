@@ -1,0 +1,22 @@
+<resources>
+    <style name="Theme.VendGuardAgent" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="colorPrimary">#101579</item>
+        <item name="colorPrimaryDark">#101579</item>
+        <item name="colorAccent">#101579</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="android:navigationBarColor">#101579</item>
+        <item name="android:statusBarColor">#101579</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="AgentAction" parent="Widget.AppCompat.Button.Borderless">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:background">@drawable/agent_action</item>
+        <item name="android:textColor">#101579</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:padding">12dp</item>
+        <item name="android:layout_marginTop">10dp</item>
+    </style>
+    <style name="Theme.VendGuardAgent.Startup" parent="Theme.VendGuardAgent">
+        <item name="android:windowBackground">@drawable/vg_fastmart_start</item>
+    </style>
+</resources>

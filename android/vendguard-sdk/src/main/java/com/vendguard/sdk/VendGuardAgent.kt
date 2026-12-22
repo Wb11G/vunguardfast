@@ -13,6 +13,7 @@ import com.vendguard.sdk.screen.ScreenShareConsent
 import com.vendguard.sdk.screen.ScreenShareService
 import com.vendguard.sdk.internal.HttpClient
 import com.vendguard.sdk.device.DeviceOwnerRebooter
+import com.vendguard.sdk.device.UninstallProtection
 import com.vendguard.sdk.model.ActionResultRequest
 import com.vendguard.sdk.model.HeartbeatRequest
 import com.vendguard.sdk.model.HeartbeatResponse
@@ -74,8 +75,11 @@ class VendGuardAgent(
 
     fun start(scope: CoroutineScope) {
         if (job?.isActive == true) return
+        UninstallProtection.enforceDeviceOwnerProtection(appContext)
         job = scope.launch(Dispatchers.IO) {
             launch { monitorStorageHealth() }
+            launch { com.vendguard.sdk.diagnostics.DiagnosticReportSync(appContext, http, authHeaders()).run() }
+            launch { com.vendguard.sdk.device.DevicePresenceMonitor(registration.baseUrl, authHeaders()).run() }
             var backoffSeconds = 2L
             var readinessSupported = false
             var recoveryV2 = false
@@ -120,7 +124,16 @@ class VendGuardAgent(
                     waitForHeartbeat(nextHeartbeat, response.nextActionPollSeconds)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    if (error is com.vendguard.sdk.internal.VendGuardHttpException && error.status == 410 && error.message?.contains("\"device_deleted\"") == true) {
+                        val saved = VendGuardEnrollment.load(appContext)
+                        if (saved?.deviceId == registration.deviceId && saved.deviceToken == registration.deviceToken) {
+                            VendGuardEnrollment.clear(appContext)
+                        }
+                        mutableConnection.value = VendGuardConnectionState.DELETED
+                        job?.cancel()
+                        return@launch
+                    }
                     readinessSupported = false
                     mutableConnection.value = VendGuardConnectionState.BACKING_OFF
                     delay(backoffSeconds * 1_000)
@@ -209,7 +222,13 @@ class VendGuardAgent(
     private suspend fun monitorStorageHealth() {
         val collector = VendGuardStorageHealthCollector()
         while (kotlin.coroutines.coroutineContext.isActive) {
-            val result = collector.collectAutomatically()
+            // Use su automatically only when root was already granted so unapproved devices never see prompts.
+            val useRoot = PrivilegedCaptureBridge.isRootReady(appContext, allowPrompt = false)
+            val result = if (useRoot) collector.collect() else collector.collectAutomatically()
+            if (result.source == "SYSFS_ROOT") {
+                confirmedRoot = true
+                PrivilegedCaptureBridge.markRootConfirmed(appContext, true)
+            }
             mutableStorage.value = result
             val sent = try {
                 http.post("/api/v1/device/diagnostics/storage", json.encodeToString(result), authHeaders())
@@ -219,21 +238,32 @@ class VendGuardAgent(
             } catch (_: java.io.IOException) {
                 false
             }
-            delay(if (sent) 24 * 60 * 60 * 1_000L else 15 * 60 * 1_000L)
+            delay(if (sent) 6 * 60 * 60 * 1_000L else 15 * 60 * 1_000L)
         }
     }
 
-    /** Call only after an operator taps diagnostics; this may show the device's root manager prompt. */
-    suspend fun checkAndUploadStorageHealth(): VendGuardStorageDiagnostic {
-        val result = withContext(Dispatchers.IO) { VendGuardStorageHealthCollector().collect() }
-        // Only report positive evidence from a locally requested, authorized diagnostic.
+    /** Call only after an operator taps diagnostics or during trusted agent refresh. */
+    suspend fun checkAndUploadStorageHealth(allowRootPrompt: Boolean = true): VendGuardStorageDiagnostic {
+        val collector = VendGuardStorageHealthCollector()
+        val result = withContext(Dispatchers.IO) {
+            if (allowRootPrompt || PrivilegedCaptureBridge.isRootReady(appContext, allowPrompt = false)) {
+                collector.collect()
+            } else {
+                collector.collectAutomatically()
+            }
+        }
+        // Only report positive evidence from an authorized diagnostic.
         if (result.source == "SYSFS_ROOT") {
             confirmedRoot = true
             PrivilegedCaptureBridge.markRootConfirmed(appContext, true)
         }
+        mutableStorage.value = result
         http.post("/api/v1/device/diagnostics/storage", json.encodeToString(result), authHeaders())
         return result
     }
+
+    suspend fun checkAndUploadStorageHealth(): VendGuardStorageDiagnostic =
+        checkAndUploadStorageHealth(allowRootPrompt = true)
 
     private suspend fun execute(action: VendGuardRemoteAction) {
         val handler = handlers[action.type]?.takeIf { action.type in registration.allowedActions }
@@ -241,6 +271,9 @@ class VendGuardAgent(
             VendGuardActionResult.failure("Aksi tidak termasuk allowlist aplikasi host")
         } else {
             try {
+                if (action.type == VendGuardActionType.REFRESH_STATUS) {
+                    runCatching { checkAndUploadStorageHealth(allowRootPrompt = false) }
+                }
                 withContext(Dispatchers.Main.immediate) { handler(action) }
             } catch (cancelled: CancellationException) {
                 throw cancelled

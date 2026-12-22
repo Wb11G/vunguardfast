@@ -1,5 +1,9 @@
 "use client";
 
+import { isConnectionOnline } from "@/lib/device-presence";
+
+import { SelectField } from "@/components/atoms/SelectField";
+import { PageHeader } from "@/components/molecules/PageHeader";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AdminShell } from "@/components/AdminShell";
@@ -55,10 +59,10 @@ function IssueCode() {
       <p>Buat satu kode untuk setiap mesin. Di Android, masukkan nama mesin dan kode ini, lalu pilih <strong>Daftarkan perangkat</strong>.</p>
     </div>
     {!result ? <div className="codeFields">
-      <label>Masa berlaku<select disabled={busy} value={minutes} onChange={event => setMinutes(Number(event.target.value))}>
+      <label>Masa berlaku<SelectField disabled={busy} value={minutes} onValueChange={value => setMinutes(Number(value))}>
         <option value={30}>30 menit</option><option value={60}>1 jam</option>
         <option value={480}>8 jam</option><option value={1440}>24 jam</option>
-      </select></label>
+      </SelectField></label>
       <button className="primaryButton" disabled={busy} onClick={generate}>{busy ? "Membuat…" : "Buat kode sekali pakai"}</button>
     </div> : <div className="setupResult">
       <strong>Kode sekali pakai</strong><code>{result.code}</code>
@@ -95,16 +99,16 @@ function Placement({ device, locations, onPlaced }: {
     <div>
       <Link className="machineName" href={"/devices/" + device.id}>{device.name}</Link>
       <small>{device.model || "Android"} · ID {device.id.slice(0, 8)}</small>
-      <small>{device.online ? "Online" : "Offline"} · Heartbeat {relativeTime(device.lastSeen)}</small>
+      <small>{isConnectionOnline(device) ? "Online" : "Offline"} · Heartbeat {relativeTime(device.lastSeen)}</small>
     </div>
     {device.recoveryPending ? <p>Menunggu pemulihan instalasi.</p> : locations.length === 0 ?
       <Link className="textLink" href="/inventory">Buat toko dan lokasi</Link> :
       <div className="placeFields">
-        <label>Toko dan lokasi tujuan<select aria-label={"Lokasi untuk " + device.name} disabled={busy} value={selected}
-          onChange={event => { setSelected(event.target.value); setError(""); }}>
+        <label>Toko dan lokasi tujuan<SelectField aria-label={"Lokasi untuk " + device.name} disabled={busy} value={selected}
+          onValueChange={value => { setSelected(value); setError(""); }}>
           <option value="">Pilih lokasi</option>
           {locations.map(site => <option key={site.id} value={site.id}>{site.storeName} · {site.name} ({site.code})</option>)}
-        </select></label>
+        </SelectField></label>
         <button className="primaryButton" disabled={!location || busy} onClick={submit}>{busy ? "Menyimpan…" : "Tempatkan"}</button>
       </div>}
     {error && <p role="alert" className="errorText">{error}</p>}
@@ -124,7 +128,7 @@ export default function SetupPage() {
   }, [loaded]);
   if (loading || !user) return <div className="centerMessage">Memuat sesi…</div>;
   return <AdminShell user={user}>
-    <header className="pageHeader"><div><h1>Setup awal</h1><p>Siapkan mesin sekarang, tentukan lokasi saat pemasangan.</p></div></header>
+    <PageHeader><div><h1>Setup awal</h1><p>Siapkan mesin sekarang, tentukan lokasi saat pemasangan.</p></div></PageHeader>
     {user.role !== "ADMIN" ? <p>Hanya admin yang dapat mendaftarkan dan menempatkan mesin.</p> : <>
       <IssueCode />
       <section className="panel placementList" id="penempatan">

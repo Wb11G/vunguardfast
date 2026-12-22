@@ -54,7 +54,7 @@ object BackgroundReliability {
 
     /** A periodic safety net. The OS may defer it; it cannot undo a force-stop. */
     internal fun scheduleRecovery(context: Context) {
-        if (VendGuardEnrollment.load(context) == null) return
+        if (VendGuardEnrollment.load(context) == null && !VendGuardEnrollment.hasSavedRegistration(context)) return
         val scheduler = context.getSystemService(JobScheduler::class.java)
         if (scheduler.getPendingJob(RECOVERY_JOB) != null) return
         val job = JobInfo.Builder(RECOVERY_JOB,

@@ -15,5 +15,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "VendGuardAndroid"
-include(":vendguard-sdk", ":demo-xml", ":demo-compose")
+include(":vendguard-sdk", ":vendguard-agent", ":demo-xml", ":demo-compose")
 

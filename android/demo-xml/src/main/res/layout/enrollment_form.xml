@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/enrollmentForm"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Daftarkan perangkat"
+        android:textColor="#14172D"
+        android:textSize="23sp"
+        android:textStyle="bold" />
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Gunakan kode pendaftaran atau pemulihan dari admin VendGuard."
+        android:textColor="#474E69" />
+    <EditText
+        android:id="@+id/machineName"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:padding="14dp"
+        android:minHeight="56dp"
+        android:background="@drawable/field"
+        android:textColorHint="#474E69"
+        android:hint="Nama mesin"
+        android:singleLine="true"
+        android:inputType="textCapWords"
+        android:maxLength="64" />
+    <RadioGroup
+        android:id="@+id/deviceTypeGroup"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <RadioButton android:id="@+id/typeKiosk" android:layout_width="wrap_content" android:layout_height="48dp" android:text="Kiosk" />
+        <RadioButton android:id="@+id/typeVending" android:layout_width="wrap_content" android:layout_height="48dp" android:text="Vending" />
+    </RadioGroup>
+    <EditText
+        android:id="@+id/enrollmentCode"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:padding="14dp"
+        android:minHeight="56dp"
+        android:background="@drawable/field"
+        android:textColorHint="#474E69"
+        android:hint="Kode pendaftaran"
+        android:singleLine="true"
+        android:inputType="textNoSuggestions"
+        android:saveEnabled="false" />
+    <Button style="@style/Action"
+        android:id="@+id/enrollButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/primary"
+        android:textColor="#FFFFFF"
+        android:text="Daftarkan perangkat" />
+    <Button style="@style/Action"
+        android:id="@+id/deviceDiagnosticsButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Tes perangkat (opsional)"
+        android:textColor="#101579" />
+</LinearLayout>

@@ -160,8 +160,13 @@
 .vg-playground button:disabled { cursor: default; opacity: .58; }
 .vg-playground button:enabled:hover { background: var(--vg-active, #e4efeb); }
 .vg-playground button.vg-action { background: var(--vg-primary); color: var(--vg-on-primary); }
-.vg-playground input[type="color"] { width: 100%; padding: 3px; }
 .vg-color-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.vg-color-field { display: grid; align-content: start; min-width: 0; gap: 5px; }
+.vg-color-entry { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 5px; }
+.vg-color-entry input { min-width: 0; font: 12px ui-monospace, monospace; padding: 7px 5px; }
+.vg-playground button.vg-color-swatch { min-height: 32px; width: 32px; padding: 0; border-radius: 5px; border: 1px solid #9aa3b9; }
+.vg-color-sliders { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.vg-color-sliders input { min-width: 0; padding: 0; }
 .vg-playground [aria-pressed="true"], .vg-playground [aria-current="page"] { background: var(--vg-active, #dcece7); border-color: var(--vg-focus, #0a655a); }
 .vg-play-stage { padding: clamp(10px, 3vw, 24px); background: #dfe9e5; min-height: 520px; border-radius: 0 0 12px 12px; overflow: auto; }
 .vg-preview { margin-inline: auto; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; min-height: 460px; }

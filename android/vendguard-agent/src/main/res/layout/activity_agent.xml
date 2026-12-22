@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#F1F5F3"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#101579"
+        android:orientation="vertical"
+        android:padding="18dp">
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="VendGuard Agent"
+            android:textColor="#FFFFFF"
+            android:textSize="21sp"
+            android:textStyle="bold" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Mode agen latar belakang · remote &amp; cek kesehatan"
+            android:textColor="#D9E0F7"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:id="@+id/agentStatusText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/agent_card"
+                android:padding="14dp"
+                android:text="Menunggu aktivasi agen"
+                android:textColor="#142A27"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/enrollmentForm"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:background="@drawable/agent_card"
+                android:orientation="vertical"
+                android:padding="14dp">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Setup awal agen (sekali pakai)"
+                    android:textColor="#142A27"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/serverAddressText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="#4B625D"
+                    android:textSize="13sp" />
+
+                <EditText
+                    android:id="@+id/machineName"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:hint="Nama mesin (misal VM-0121)"
+                    android:inputType="text"
+                    android:minHeight="48dp" />
+
+                <RadioGroup
+                    android:id="@+id/deviceTypeGroup"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+                    <RadioButton android:id="@+id/typeKiosk" android:layout_width="wrap_content" android:layout_height="48dp" android:text="Kiosk" />
+                    <RadioButton android:id="@+id/typeVending" android:layout_width="wrap_content" android:layout_height="48dp" android:text="Vending" />
+                </RadioGroup>
+                <EditText
+                    android:id="@+id/enrollmentCode"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:hint="Kode pendaftaran / pemulihan"
+                    android:inputType="text"
+                    android:minHeight="48dp" />
+
+                <Button
+                    android:id="@+id/enrollButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/agent_primary"
+                    android:minHeight="48dp"
+                    android:text="Aktifkan Mode Agen"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF" />
+                <Button
+                    android:id="@+id/deviceDiagnosticsButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:minHeight="48dp"
+                    android:background="@drawable/agent_card"
+                    android:text="Tes perangkat (opsional)"
+                    android:textAllCaps="false"
+                    android:textColor="#101579" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/agentPanel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <Button
+                    android:id="@+id/runBackgroundButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@drawable/agent_primary"
+                    android:minHeight="50dp"
+                    android:text="Jalankan di Latar Belakang (Buka Kiosk Utama)"
+                    android:textAllCaps="false"
+                    android:textColor="#FFFFFF" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:background="@drawable/agent_card"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Status Kesiapan &amp; Kesehatan"
+                        android:textColor="#142A27"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/readinessText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="#142A27"
+                        android:textSize="13sp" />
+
+                    <TextView
+                        android:id="@+id/healthSummaryText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:textColor="#4B625D"
+                        android:textSize="13sp" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/saveBaseUrlButton"
+                    style="@style/AgentAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Terapkan konfigurasi build"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/baseUrlMessage"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:textColor="#4B625D"
+                    android:visibility="gone" />
+
+                <Button
+                    android:id="@+id/checkHealthButton"
+                    style="@style/AgentAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Cek Kesehatan Perangkat &amp; eMMC/UFS Sekarang" />
+
+                <Button
+                    android:id="@+id/verifyRootButton"
+                    style="@style/AgentAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Aktifkan Remote Root (Tier 1 Tanpa Popup)" />
+
+                <Button
+                    android:id="@+id/protectUninstallButton"
+                    style="@style/AgentAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Jadikan App Sistem (Anti-Uninstall)" />
+
+                <Button
+                    android:id="@+id/accessibilityButton"
+                    style="@style/AgentAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Aktifkan Kendali Sentuh (Aksesibilitas)" />
+
+                <Button
+                    android:id="@+id/batteryButton"
+                    style="@style/AgentAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Pengecualian Optimasi Baterai" />
+
+                <Button
+                    android:id="@+id/notificationButton"
+                    style="@style/AgentAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Pengaturan Notifikasi" />
+
+                <Button
+                    android:id="@+id/shareButton"
+                    style="@style/AgentAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Pemeriksaan Layar Manual" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

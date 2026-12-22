@@ -43,7 +43,7 @@ class VendGuardEnrollment(
         require(allowedActions.isNotEmpty()) { "Minimal satu aksi host wajib didaftarkan" }
         val body = EnrollmentRequest(
             enrollmentCode = enrollmentCode.trim(),
-            profile = EnrollmentProfile(cleanName, identity.get()),
+            profile = EnrollmentProfile(cleanName, identity.get(), profile.deviceType),
             sdkVersion = SDK_VERSION,
             androidVersion = Build.VERSION.RELEASE ?: Build.VERSION.SDK_INT.toString(),
             model = Build.MANUFACTURER + " " + Build.MODEL,
@@ -57,7 +57,7 @@ class VendGuardEnrollment(
             deviceId = response.deviceId,
             deviceToken = response.deviceToken,
             locationId = response.locationId,
-            profile = VendGuardProfile(cleanName),
+            profile = VendGuardProfile(cleanName, profile.deviceType),
             allowedActions = body.allowedActions,
             allowInsecureLan = config.allowInsecureLan,
         )
@@ -100,6 +100,9 @@ class VendGuardEnrollment(
 
         fun load(context: Context): VendGuardRegistration? =
             SecureRegistrationStore(context.applicationContext).load()
+
+        fun hasSavedRegistration(context: Context): Boolean =
+            SecureRegistrationStore(context.applicationContext).hasSavedRegistration()
 
         /** Apply only from trusted local provisioning, then restart the agent with the returned registration. */
         fun setKioskNavigation(context: Context, enabled: Boolean): VendGuardRegistration? {

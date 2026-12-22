@@ -6,10 +6,14 @@ import { type CSSProperties, type FormEvent, type KeyboardEvent, type PointerEve
 import { ApiError, api } from "@/lib/api";
 import { useScrcpy } from "@/components/useScrcpy";
 import { H264Player } from "@/components/H264Player";
+import { ConfirmDialog } from "@/components/molecules/ConfirmDialog";
+import { SelectField } from "@/components/atoms/SelectField";
+import { isConnectionOnline } from "@/lib/device-presence";
 import type { ActionType, Device, DeviceAction } from "@/lib/types";
 
 type SessionStatus = { androidConsent?: boolean; androidControl?: boolean; pathInput?: boolean; state: "PENDING" | "ACTIVE"; sequence: number; quality: number; codec?: "jpeg" | "h264"; fps?: number };
 type ScreenQuality = 420 | 720 | 1080;
+type RemoteConfirmation = { type: "reboot" } | { type: "lock"; sessionId: string };
 
 const navigation = [
   { type: "KIOSK_BACK", label: "Kembali aplikasi" },
@@ -67,6 +71,7 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
   const [expanded, setExpanded] = useState(false);
   const [keyboardInput, setKeyboardInput] = useState(true);
   const [textDraft, setTextDraft] = useState("");
+  const [confirmation, setConfirmation] = useState<RemoteConfirmation | null>(null);
   const pathSupported = useRef(false);
   const pointerStart = useRef<{ x: number; y: number; time: number; pointer: number; session: string;
     lastMoveAt: number; points: Array<{x:number; y:number}> } | null>(null);
@@ -99,8 +104,9 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
   const canSendAction = canOperate && device.online && !actionBusy && !actionPending;
   const hasNavigation = navigation.some(({ type }) => device.allowedActions.includes(type));
   const live = Boolean(scrcpy.url) || (screenActive && frameReady);
-  const liveLabel = live ? "Layar langsung" : screenActive || scrcpy.session ? "Menunggu gambar" :
-    sessionId ? "Menunggu persetujuan" : device.online ? "Belum aktif" : "Perangkat offline";
+  const connectionOnline = isConnectionOnline(device);
+  const liveLabel = !connectionOnline ? "Perangkat offline" : live ? "Layar langsung" : screenActive || scrcpy.session ? "Menunggu gambar" :
+    sessionId ? "Menunggu persetujuan" : "Belum aktif";
 
   useEffect(() => {
     if (!sessionId) return;
@@ -318,7 +324,6 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
 
   async function sendAction(type: ActionType) {
     if (!canSendAction || !device.allowedActions.includes(type)) return;
-    if (type === "DEVICE_OWNER_REBOOT" && !window.confirm("Reboot perangkat terkelola ini?")) return;
     setActionBusy(true);
     setActionError("");
     try {
@@ -336,7 +341,6 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
 
   async function sendHardwareKey(key: typeof hardwareKeys[number]["key"]) {
     if (viewOnly || !canOperate || !screenActive || !sessionId || !frameReady) return;
-    if (key === "LOCK" && !window.confirm("Kunci perangkat? Sesi layar akan berhenti saat layar terkunci.")) return;
     try {
       await api(endpoint + "/" + sessionId + "/input", {
         method: "POST",
@@ -346,6 +350,33 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Tombol perangkat gagal dikirim.");
     }
+  }
+
+  function requestAction(type: ActionType) {
+    if (type === "DEVICE_OWNER_REBOOT") {
+      setConfirmation({ type: "reboot" });
+    } else {
+      void sendAction(type);
+    }
+  }
+
+  function requestHardwareKey(key: typeof hardwareKeys[number]["key"]) {
+    if (key === "LOCK") {
+      setConfirmation({ type: "lock", sessionId });
+    } else {
+      void sendHardwareKey(key);
+    }
+  }
+
+  const confirmationAvailable = confirmation?.type === "reboot"
+    ? canSendAction && device.allowedActions.includes("DEVICE_OWNER_REBOOT")
+    : confirmation?.type === "lock" && !viewOnly && canOperate && screenActive && frameReady && Boolean(sessionId) && confirmation.sessionId === sessionId;
+
+  function confirmRemoteAction() {
+    if (!confirmation || !confirmationAvailable) return;
+    setConfirmation(null);
+    if (confirmation.type === "reboot") void sendAction("DEVICE_OWNER_REBOOT");
+    else void sendHardwareKey("LOCK");
   }
 
   function handleDisplayKey(event: KeyboardEvent<HTMLElement>) {
@@ -400,13 +431,20 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
   return (
     <article className={"panel fullWidth remoteConsole" + (expanded ? " expanded" : "")}>
 
+      {confirmation && <ConfirmDialog
+        title={confirmation.type === "reboot" ? "Reboot perangkat?" : "Kunci perangkat?"}
+        description={!confirmationAvailable ? "Aksi tidak tersedia karena status perangkat atau sesi telah berubah." : confirmation.type === "reboot"
+          ? `Perangkat ${device.name} akan dimulai ulang.` : "Sesi layar akan berhenti saat layar terkunci."}
+        confirmLabel={confirmation.type === "reboot" ? "Reboot perangkat" : "Kunci perangkat"}
+        disabled={!confirmationAvailable} onCancel={() => setConfirmation(null)} onConfirm={confirmRemoteAction} />}
+
       {pilot && <a className="vg-remote-jump" href="#vg-remote-tools">Ke kontrol sesi</a>}
       <div className="remoteLayout">
         <div className="phoneStage">
           <div className="remotePlayerHeader">
             <strong>Layar Android</strong>
             <span className="remotePlayerTitle" role="status">
-              {live && <span className="remoteLiveDot" aria-hidden="true" />}{liveLabel}
+              {connectionOnline && live && <span className="remoteLiveDot" aria-hidden="true" />}{liveLabel}
             </span>
             <button type="button" className="remoteExpandButton" onClick={() => setExpanded((value) => !value)}
               aria-pressed={expanded}>{expanded ? "Kecilkan" : "Perbesar"}</button>
@@ -415,7 +453,7 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
             <div className="phoneBody">
               <div className="phoneTop">
                 <span className="phoneDeviceName">{device.name}</span>
-                <span>{scrcpy.url ? "SCRCPY" : sessionId && frameReady ? `${activeCodec.toUpperCase()} · ${quality}p · ${fps} / ${targetFps} FPS` : device.online ? "ONLINE" : "OFFLINE"}</span>
+                <span>{!connectionOnline ? "OFFLINE" : scrcpy.url ? "SCRCPY" : sessionId && frameReady ? `${activeCodec.toUpperCase()} · ${quality}p · ${fps} / ${targetFps} FPS` : "ONLINE"}</span>
               </div>
               <div className="phoneDisplay" role="group" aria-label="Layar perangkat"
               tabIndex={!viewOnly && canOperate && screenActive && frameReady ? 0 : -1} onKeyDown={viewOnly ? undefined : handleDisplayKey}>
@@ -447,7 +485,7 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
                     <span className="phoneDisplayIcon" aria-hidden="true" />
                     <strong>{scrcpy.session ? "Menyambung scrcpy" : sessionId ? "Menunggu layar" : "Layar belum dibagikan"}</strong>
                     <small>{device.name}</small>
-                    {device.online && device.remoteReadiness?.hostView && !sessionId && !scrcpy.session &&
+                    {connectionOnline && device.remoteReadiness?.hostView && !sessionId && !scrcpy.session &&
                       <small>Aplikasi · {remote.host}</small>}
                   </div>
                 )}
@@ -458,16 +496,16 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
           {live && canOperate && !viewOnly && <p className="remotePlayerHint">{isTier1 ? "Klik, drag real-time, dan ketik langsung saat bingkai fokus." : keyboardInput ? "Klik atau geser. Fokus layar untuk mengetik, Esc (Back), dan Home." : "Klik atau geser. Gerakan dikirim saat dilepas. Fokus layar untuk Home, Esc atau 3 (Recent)."}</p>}
           <nav className="phoneControls" aria-label="Tombol perangkat" onKeyDown={handleShortcut}>
             {hardwareKeys.map(({ key, label, icon, ...item }) => (
-              <button key={key} type="button" title={label} aria-keyshortcuts={"shortcut" in item ? item.shortcut : undefined}
+              <button key={key} type="button" aria-keyshortcuts={"shortcut" in item ? item.shortcut : undefined}
                 disabled={viewOnly || !canOperate || !screenActive || !frameReady}
-                onClick={() => void sendHardwareKey(key)}>
+                onClick={() => requestHardwareKey(key)}>
                 <span className="phoneControlIcon" aria-hidden="true">{icon}</span>
                 <span>{label}</span>
               </button>
             ))}
-            <button type="button" title="Reboot Device Owner" className="phoneControlDanger"
+            <button type="button" aria-label="Reboot Device Owner" className="phoneControlDanger"
               disabled={!canSendAction || !device.allowedActions.includes("DEVICE_OWNER_REBOOT")}
-              onClick={() => void sendAction("DEVICE_OWNER_REBOOT")}>
+              onClick={() => requestAction("DEVICE_OWNER_REBOOT")}>
               <span className="phoneControlIcon" aria-hidden="true">↻</span><span>Reboot</span>
             </button>
           </nav>
@@ -475,7 +513,7 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
         <div className="remoteTools" id={pilot ? "vg-remote-tools" : undefined} tabIndex={pilot ? -1 : undefined}>
           <section aria-labelledby="remote-actions">
             <h3 id="remote-actions">Aksi tanpa video</h3>
-            {device.online && device.remoteReadiness?.hostView && <p aria-live="polite">Tampilan terakhir · <strong>{remote.host}</strong></p>}
+            {connectionOnline && device.remoteReadiness?.hostView && <p aria-live="polite">Tampilan terakhir · <strong>{remote.host}</strong></p>}
             {hasNavigation
               ? <p>{device.remoteReadiness?.hostView === "BACKGROUND" ?
                 device.remoteReadiness.deviceOwner && device.remoteReadiness.homeSelected ?
@@ -491,7 +529,7 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
               ))}
               {appActions.filter(({ type }) => device.allowedActions.includes(type)).map(({ type, label }) => (
                 <button key={type} type="button" className={type === "DEVICE_OWNER_REBOOT" ? "dangerButton" : "secondaryButton"}
-                  disabled={!canSendAction} onClick={() => void sendAction(type)}>{label}</button>
+                  disabled={!canSendAction} onClick={() => requestAction(type)}>{label}</button>
               ))}
             </div>
             {actionError && <p className="errorText" role="alert">{actionError}</p>}
@@ -512,20 +550,20 @@ export function ScreenSession({ device, canOperate, actionQueued, onSharingChang
             {canOperate ? (
               <>
                 <label className="remoteQualityLabel" htmlFor="screen-quality">Kualitas gambar
-                  <select id="screen-quality" value={quality} disabled={Boolean(sessionId) || busy}
-                    onChange={(event) => setQuality(Number(event.target.value) as ScreenQuality)}>
+                  <SelectField id="screen-quality" aria-label="Kualitas gambar" value={quality} disabled={Boolean(sessionId) || busy}
+                    onValueChange={(value) => setQuality(Number(value) as ScreenQuality)}>
                     <option value={420}>420p · hemat data</option>
                     <option value={720}>720p · seimbang</option>
                     <option value={1080}>1080p · detail tinggi</option>
-                  </select>
+                  </SelectField>
                 </label>
                 <small className="remoteQualityHint">Pilih kualitas dan FPS sebelum memulai sesi H.264.</small>
                 <label className="remoteQualityLabel" htmlFor="screen-fps">Target FPS
-                  <select id="screen-fps" value={targetFps} disabled={Boolean(sessionId) || busy}
-                    onChange={(event) => setTargetFps(Number(event.target.value) as 30 | 60)}>
+                  <SelectField id="screen-fps" aria-label="Target FPS" value={targetFps} disabled={Boolean(sessionId) || busy}
+                    onValueChange={(value) => setTargetFps(Number(value) as 30 | 60)}>
                     <option value={30}>30 FPS · lebih stabil</option>
                     <option value={60}>60 FPS · perangkat cepat</option>
-                  </select>
+                  </SelectField>
                 </label>
                 <p>{sessionId ? live ? "Layar aktif." :
                   screenActive ? "Sesi terhubung. Browser masih menunggu gambar." : "Permintaan layar dikirim." :

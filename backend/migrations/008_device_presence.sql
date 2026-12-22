@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS device_presence (
+    device_id UUID PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+    last_seen TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -15,17 +15,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.unit.sp
@@ -44,8 +38,6 @@ import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -63,6 +55,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.vendguard.sdk.VendGuardEnrollment
+import com.vendguard.sdk.VendGuardStorageHealthCollector
 import com.vendguard.sdk.device.DeviceOwnerRebooter
 import com.vendguard.sdk.maintenance.VendGuardMaintenanceScreen
 import com.vendguard.sdk.model.VendGuardActionType
@@ -71,24 +64,6 @@ import com.vendguard.sdk.screen.BackgroundReliability
 import com.vendguard.sdk.screen.ScreenShareConsent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-
-private val light = lightColorScheme(
-    primary = Color(0xFF101579), onPrimary = Color.White,
-    background = Color(0xFFFFFFFF), onBackground = Color(0xFF14172D),
-    surface = Color(0xFFFFFFFF), onSurface = Color(0xFF14172D),
-    surfaceVariant = Color(0xFFEFF1FB), onSurfaceVariant = Color(0xFF474E69),
-    outline = Color(0xFF727995), secondaryContainer = Color(0xFFEFF1FB),
-    onSecondaryContainer = Color(0xFF14172D),
-)
-
-private val dark = darkColorScheme(
-    primary = Color(0xFFBBC4FF), onPrimary = Color(0xFF11154B),
-    background = Color(0xFF101223), onBackground = Color(0xFFEFF1FF),
-    surface = Color(0xFF191C33), onSurface = Color(0xFFEFF1FF),
-    surfaceVariant = Color(0xFF292E50), onSurfaceVariant = Color(0xFFC1C7E0),
-    outline = Color(0xFFA8B0CF), secondaryContainer = Color(0xFF292E50),
-    onSecondaryContainer = Color(0xFFEFF1FF),
-)
 
 private val pilotTabs = listOf("Status", "Setup", "Dukungan")
 
@@ -148,6 +123,8 @@ internal fun VendGuardDesignPilot(
         } else if (diagnostics == null && tab == 3) tab = 0
     }
     var machineName by rememberSaveable { mutableStateOf("") }
+    var deviceType by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(enrolled) { if (!enrolled) tab = 1 }
     var enrollmentCode by remember { mutableStateOf("") }
     var message by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -159,7 +136,7 @@ internal fun VendGuardDesignPilot(
     BackHandler(tab != (if (enrolled) 0 else 1)) {
         if (tab == 3) closeDiagnostics() else tab = if (enrolled) 0 else 1
     }
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light) {
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) pilotDarkColors else pilotLightColors) {
         if (confirmConfig && config != null) {
             AlertDialog(
                 onDismissRequest = { confirmConfig = false },
@@ -232,8 +209,8 @@ internal fun VendGuardDesignPilot(
                             DataPanel("Perangkat", listOf(
                                 "RAM bebas" to capacity(sample?.memoryFreeBytes),
                                 "Penyimpanan bebas" to capacity(sample?.storageFreeBytes),
-                                "Suhu baterai" to (sample?.batteryTemperatureC?.let { "$it °C" } ?: "–")))
-                            Button(onClick = { openDiagnostics() }, modifier = actionSize, shape = corners) {
+                                "Suhu CPU/SoC" to (sample?.cpuTemperatureC?.let { "$it °C" } ?: "–")))
+                            Button(onClick = { openDiagnostics() }, modifier = pilotActionSize, shape = pilotCorners) {
                                 Text("Buka diagnostik")
                             }
                         }
@@ -255,11 +232,20 @@ internal fun VendGuardDesignPilot(
                                 color = MaterialTheme.colorScheme.error)
                             OutlinedTextField(machineName, { machineName = it }, label = { Text("Nama mesin") },
                                 enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Text("Tipe perangkat")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("KIOSK" to "Kiosk", "VENDING" to "Vending").forEach { (value, label) ->
+                                    OutlinedButton(onClick = { deviceType = value }, enabled = !busy) {
+                                        androidx.compose.material3.RadioButton(selected = deviceType == value, onClick = null)
+                                        Text(label)
+                                    }
+                                }
+                            }
                             OutlinedTextField(enrollmentCode, { enrollmentCode = it }, label = { Text("Kode pendaftaran") },
                                 enabled = !busy, singleLine = true, modifier = Modifier.fillMaxWidth())
                             Button(
-                                enabled = !busy && config != null && machineName.isNotBlank() && enrollmentCode.isNotBlank(),
-                                modifier = actionSize, shape = corners,
+                                enabled = !busy && config != null && machineName.isNotBlank() && enrollmentCode.isNotBlank() && deviceType.isNotBlank(),
+                                modifier = pilotActionSize, shape = pilotCorners,
                                 onClick = {
                                     val enrollmentConfig = config ?: return@Button
                                     busy = true
@@ -272,7 +258,7 @@ internal fun VendGuardDesignPilot(
                                                 if (DeviceOwnerRebooter(app).isSupported()) add(VendGuardActionType.DEVICE_OWNER_REBOOT)
                                             }
                                             val registration = VendGuardEnrollment(app, enrollmentConfig)
-                                                .register(VendGuardProfile(machineName), enrollmentCode, allowed)
+                                                .register(VendGuardProfile(machineName, deviceType), enrollmentCode, allowed)
                                             app.startAgent(VendGuardEnrollment.setKioskNavigation(app, true) ?: registration)
                                             ScreenShareConsent.startBackgroundMonitoring(app)
                                             refreshBatteryExempt()
@@ -290,12 +276,17 @@ internal fun VendGuardDesignPilot(
                                     }
                                 },
                             ) { Text("Daftarkan perangkat") }
+                            OutlinedButton(
+                                enabled = !busy,
+                                modifier = pilotActionSize, shape = pilotCorners,
+                                onClick = { activity?.let { com.vendguard.sdk.diagnostics.DeviceDiagnosticsActivity.open(it) } },
+                            ) { Text("Tes perangkat (opsional)") }
                         }
                     }
                     2 -> {
                         PilotHeading("Dukungan perangkat")
                         Text("Layar dan navigasi", style = MaterialTheme.typography.titleMedium)
-                        Button(onClick = openScreenShare, modifier = actionSize, shape = corners) { Text("Berbagi layar ke dashboard") }
+                        Button(onClick = openScreenShare, modifier = pilotActionSize, shape = pilotCorners) { Text("Berbagi layar ke dashboard") }
                         Text("Android dapat meminta persetujuan berbagi layar.")
                         PilotAction(if (navigationEnabled) "Nonaktifkan navigasi dari web" else "Aktifkan navigasi dari web",
                             enabled = enrolled, onClick = app::toggleNavigation)
@@ -335,23 +326,20 @@ internal fun VendGuardDesignPilot(
                         })
                     }
                     3 -> {
-                        DataPanel("Kesehatan eMMC", listOf(
-                            "Life time A" to wear(health?.lifeTimeAUsedPercent),
-                            "Life time B" to wear(health?.lifeTimeBUsedPercent),
-                            "Pre-EOL" to when (health?.preEolInfo) {
-                                1 -> "Normal"
-                                2 -> "Perhatian"
-                                3 -> "Kritis"
-                                else -> "–"
-                            }))
-                        Text(health?.detail ?: if (enrolled) "Pemeriksaan eMMC berjalan otomatis."
-                            else "Daftarkan perangkat untuk memulai pemeriksaan eMMC.",
+                        val chip = VendGuardStorageHealthCollector.storageChipLabel(health?.detail)
+                        val exceeded = VendGuardStorageHealthCollector.isExceeded(health?.detail)
+                        DataPanel("Kesehatan $chip", listOf(
+                            "Umur terpakai A" to VendGuardStorageHealthCollector.jedecWearBracket(health?.lifeTimeAUsedPercent, exceeded),
+                            "Umur terpakai B" to VendGuardStorageHealthCollector.jedecWearBracket(health?.lifeTimeBUsedPercent, exceeded),
+                            "Pre-EOL" to VendGuardStorageHealthCollector.preEolLabel(health?.preEolInfo)))
+                        Text(health?.detail ?: if (enrolled) "Pemeriksaan eMMC/UFS berjalan otomatis."
+                            else "Daftarkan perangkat untuk memulai pemeriksaan eMMC/UFS.",
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         DataPanel("Penyimpanan Android", listOf("Bebas" to capacity(diagnostics?.storageFreeBytes),
                             "Total" to capacity(diagnostics?.storageTotalBytes)))
                         DataPanel("Perangkat", listOf("RAM bebas" to capacity(diagnostics?.memoryFreeBytes),
-                            "Suhu baterai" to (diagnostics?.batteryTemperatureC?.let { "$it °C" } ?: "–")))
+                            "Suhu CPU/SoC" to (diagnostics?.cpuTemperatureC?.let { "$it °C" } ?: "–")))
                         PilotAction("Perbarui telemetri lokal", onClick = app::showDiagnostics)
                     }
                 }
@@ -363,34 +351,4 @@ internal fun VendGuardDesignPilot(
     }
 }
 
-@Composable
-private fun PilotHeading(text: String) {
-    Text(text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.semantics { heading() })
-}
-
-@Composable
-private fun PilotAction(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = actionSize, shape = corners) { Text(label) }
-}
-
-private val corners = RoundedCornerShape(8.dp)
-private val actionSize = Modifier.fillMaxWidth().heightIn(min = 50.dp)
 private fun capacity(bytes: Long?) = bytes?.let { "%.1f GB".format(it / 1_000_000_000.0) } ?: "–"
-private fun wear(value: Int?) = value?.let { "≈ $it% terpakai" } ?: "–"
-
-@Composable
-private fun DataPanel(title: String, values: List<Pair<String, String>>) {
-    val colors = MaterialTheme.colorScheme
-    Card(shape = corners, border = BorderStroke(1.dp, colors.outlineVariant),
-        colors = CardDefaults.cardColors(containerColor = colors.surface)) {
-        Text(title, Modifier.fillMaxWidth().background(colors.surfaceVariant).padding(14.dp, 10.dp)
-            .semantics { heading() }, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-        values.forEachIndexed { i, (label, value) ->
-            if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp))
-            Row(Modifier.fillMaxWidth().padding(14.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(label, Modifier.weight(1.3f))
-                Text(value, Modifier.weight(1f), textAlign = TextAlign.End, fontWeight = FontWeight.Medium)
-            }
-        }
-    }
-}

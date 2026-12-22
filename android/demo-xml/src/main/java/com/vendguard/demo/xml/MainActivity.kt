@@ -13,6 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.vendguard.sdk.VendGuardConfig
 import com.vendguard.sdk.VendGuardEnrollment
+import com.vendguard.sdk.VendGuardStorageHealthCollector
 import com.vendguard.sdk.device.DeviceOwnerRebooter
 import com.vendguard.sdk.maintenance.VendGuardMaintenanceScreen
 import com.vendguard.sdk.model.VendGuardActionType
@@ -151,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         val navigation = findViewById<Button>(R.id.kioskNavigationButton)
         navigation.setOnClickListener { app.toggleNavigation() }
         lifecycleScope.launch { app.enrolled.collect {
+            if (!it) findViewById<Button>(R.id.enrollButton).isEnabled = true
             navigation.isEnabled = it
             findViewById<Button>(R.id.homeSettingsButton).isEnabled = it
             saveBaseUrl.visibility = if (it && config != null && VendGuardEnrollment.load(this@MainActivity)?.baseUrl != config.normalizedBaseUrl) View.VISIBLE else View.GONE
@@ -162,6 +164,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<Button>(R.id.deviceDiagnosticsButton).setOnClickListener {
+            com.vendguard.sdk.diagnostics.DeviceDiagnosticsActivity.open(this)
+        }
         findViewById<Button>(R.id.enrollButton).setOnClickListener { button ->
             val target = config ?: run {
                 status.text = "Konfigurasi server pada build belum valid."
@@ -169,6 +174,11 @@ class MainActivity : AppCompatActivity() {
             }
             val code = findViewById<EditText>(R.id.enrollmentCode).text.toString()
             val name = findViewById<EditText>(R.id.machineName).text.toString()
+            val deviceType = when (findViewById<android.widget.RadioGroup>(R.id.deviceTypeGroup).checkedRadioButtonId) {
+                R.id.typeKiosk -> "KIOSK"
+                R.id.typeVending -> "VENDING"
+                else -> { status.text = "Pilih Kiosk atau Vending."; return@setOnClickListener }
+            }
             button.isEnabled = false
             lifecycleScope.launch {
                 status.text = "Mendaftarkan..."
@@ -184,7 +194,7 @@ class MainActivity : AppCompatActivity() {
                             add(VendGuardActionType.DEVICE_OWNER_REBOOT)
                         }
                     }
-                    enrollment.register(VendGuardProfile(name), code, actions)
+                    enrollment.register(VendGuardProfile(name, deviceType), code, actions)
                 }.onSuccess {
                     app.startAgent(VendGuardEnrollment.setKioskNavigation(this@MainActivity, true) ?: it)
                     findViewById<EditText>(R.id.enrollmentCode).text.clear()
@@ -205,10 +215,15 @@ class MainActivity : AppCompatActivity() {
         val storageStatus = findViewById<TextView>(R.id.storageHealthStatus)
         lifecycleScope.launch {
             app.storage.collect { value ->
-                storageStatus.text = if (value == null) "eMMC diperiksa otomatis setelah pendaftaran."
-                else "Kesehatan eMMC\nLife time A: " + (value.lifeTimeAUsedPercent?.let { "≈ $it%" } ?: "—") +
-                    " · Life time B: " + (value.lifeTimeBUsedPercent?.let { "≈ $it%" } ?: "—") +
-                    "\n" + value.detail
+                storageStatus.text = if (value == null) "Kesehatan eMMC/UFS diperiksa otomatis setelah pendaftaran."
+                else {
+                    val chip = VendGuardStorageHealthCollector.storageChipLabel(value.detail)
+                    val exceeded = VendGuardStorageHealthCollector.isExceeded(value.detail)
+                    "Kesehatan $chip · Pre-EOL: ${VendGuardStorageHealthCollector.preEolLabel(value.preEolInfo)}\n" +
+                        "Umur A: ${VendGuardStorageHealthCollector.jedecWearBracket(value.lifeTimeAUsedPercent, exceeded)} · " +
+                        "B: ${VendGuardStorageHealthCollector.jedecWearBracket(value.lifeTimeBUsedPercent, exceeded)}\n" +
+                        value.detail
+                }
             }
         }
         findViewById<Button>(R.id.shareButton).setOnClickListener {

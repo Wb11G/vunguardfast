@@ -1,4 +1,5 @@
 import type { Device } from "./types";
+import { isConnectionOnline } from "./device-presence";
 
 const views = {
   HOME: "Beranda kiosk", BACKGROUND: "Di latar belakang", SETUP: "Setup",
@@ -23,7 +24,7 @@ export function captureTierLabel(tier?: NonNullable<Device["remoteReadiness"]>["
 export function remoteStatus(device: Device) {
   const r = device.remoteReadiness;
   const view = r?.hostView ? views[r.hostView] : undefined;
-  const host = !device.online ? "Offline" : view ?? "Belum dilaporkan";
+  const host = !isConnectionOnline(device) ? "Offline" : view ?? "Belum dilaporkan";
   const isTier1 = r?.captureTier === "PRIVILEGED_ROOT" || r?.captureTier === "PRIVILEGED_SYSTEM";
   const isTier2 = r?.captureTier === "AUTO_CONSENT";
   const touch = !r ? "Belum diketahui" : isTier1 ? "Input sistem penuh (Tier 1)" : !r.touchEnabled ? "Belum diizinkan" :
@@ -31,7 +32,7 @@ export function remoteStatus(device: Device) {
   const poll = r?.pollAgeSeconds;
   const monitor = !r?.monitorRunning ? "Tidak aktif" : r.sharing ? "Sesi berlangsung" :
     poll == null ? "Belum terverifikasi" : poll <= 15 ? "Tersambung" : "Periksa koneksi";
-  const screen = !device.online ? "Perangkat offline. Data terakhir dapat berubah." :
+  const screen = !isConnectionOnline(device) ? "Perangkat offline. Data terakhir dapat berubah." :
     !r ? "Menunggu laporan kesiapan dari Android." :
     r.deviceLocked ? "Android terkunci. Perlu dibuka di perangkat." :
     r.sharing ? "Perangkat melaporkan sesi berbagi layar." :

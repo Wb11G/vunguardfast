@@ -35,6 +35,15 @@ export interface Telemetry {
   batteryLevelPercent?: number;
   batteryTemperatureC?: number;
   charging?: boolean;
+  batteryPresent?: boolean;
+  cpuTemperatureC?: number;
+  cpuTemperatureSource?: "ANDROID_CPU" | "SYSFS_CPU" | "SYSFS_SOC";
+}
+
+export type CheckupStatus = "NOT_RUN" | "PASSED" | "FAILED" | "DETECTED" | "SKIPPED" | "UNAVAILABLE";
+export interface HardwareCheckup {
+  receivedAt: string;
+  results: { test: string; status: CheckupStatus; detail?: string }[];
 }
 
 export interface StorageDiagnostic {
@@ -96,10 +105,14 @@ export interface Device {
     hostView?: "HOME" | "BACKGROUND" | "SETUP" | "SUPPORT" | "DIAGNOSTICS" | "MAINTENANCE";
   };
   online: boolean;
+  connectionOnline?: boolean;
+  connectionRealtime?: boolean;
   recoveryPending?: boolean;
   telemetry?: Telemetry;
   storageDiagnostic?: StorageDiagnostic;
   machineTelemetry?: MachineTelemetry;
+  hardwareCheckup?: HardwareCheckup;
+  deviceType?: "KIOSK" | "VENDING" | "UNSPECIFIED";
   lastAction?: DeviceAction;
 }
 
