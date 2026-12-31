@@ -545,8 +545,19 @@ const deviceSelect = `SELECT jsonb_strip_nulls(jsonb_build_object(
 	'storageDiagnostic',CASE WHEN sd.checked_at IS NOT NULL THEN jsonb_build_object('checkedAt',sd.checked_at,
 	'source',sd.source,'lifeTimeAUsedPercent',sd.life_time_a_used_percent,'lifeTimeBUsedPercent',sd.life_time_b_used_percent,
 	'preEolInfo',sd.pre_eol_info,'detail',sd.detail) END,
-	'machineTelemetry',CASE WHEN mt.recorded_at IS NOT NULL THEN jsonb_build_object('recordedAt',mt.recorded_at,
-	'source',mt.source,'doorStatus',mt.door_status,'temperatureDisplay',mt.temperature_display) END,
+	'machineTelemetry',CASE WHEN mt.recorded_at IS NOT NULL THEN jsonb_strip_nulls(jsonb_build_object(
+	'recordedAt',mt.recorded_at,'source',mt.source,'doorStatus',mt.door_status,'temperatureDisplay',mt.temperature_display,
+	'temperatureC',mt.temperature_c,'temperatureSensorOk',mt.temperature_sensor_ok,'boardConnected',mt.board_connected,
+	'serialPort',mt.serial_port,'baudRate',mt.baud_rate,'dropSensorEnabled',mt.drop_sensor_enabled,
+	'driveBoardVersion',mt.drive_board_version,'coolerMode',mt.cooler_mode,'targetTemperatureC',mt.target_temperature_c,
+	'glassHeaterOn',mt.glass_heater_on,'ledOn',mt.led_on,'totalSlots',mt.total_slots,
+	'greenSlots',mt.green_slots,'yellowSlots',mt.yellow_slots,'redSlots',mt.red_slots,
+	'slots',mt.slots,'lastDispense',mt.last_dispense,'lastSerialError',mt.last_serial_error)) END,
+	'vendingCommands',(SELECT COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+	'id',vc.id,'commandType',vc.command_type,'payload',vc.payload,
+	'status',CASE WHEN vc.status IN ('PENDING','DELIVERED') AND vc.expires_at<=now() THEN 'EXPIRED' ELSE vc.status END,
+	'requestedAt',vc.requested_at,'expiresAt',vc.expires_at,'completedAt',vc.completed_at,'resultMessage',vc.result_message))),'[]'::jsonb)
+	FROM (SELECT * FROM vending_commands WHERE device_id=d.id ORDER BY requested_at DESC LIMIT 10) vc),
 	'hardwareCheckup',CASE WHEN hc.received_at IS NOT NULL THEN jsonb_build_object('receivedAt',hc.received_at,'results',hc.results) END
 	)) FROM devices d LEFT JOIN locations l ON l.id=d.location_id LEFT JOIN stores s ON s.id=l.store_id
 	LEFT JOIN LATERAL(SELECT * FROM telemetry WHERE device_id=d.id ORDER BY recorded_at DESC,id DESC LIMIT 1)t ON true

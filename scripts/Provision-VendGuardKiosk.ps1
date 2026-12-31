@@ -9,6 +9,7 @@ param(
     [switch]$SetDeviceOwner,
     [switch]$InstallAsSystemApp,
     [switch]$ProtectUninstall,
+    [switch]$UninstallFromSystem,
     [switch]$Reboot,
     [switch]$DryRun,
     [switch]$OpenApp
@@ -97,17 +98,84 @@ if ($ProtectUninstall) {
     $SetDeviceOwner = $true
 }
 
+$folderName = switch ($PackageName) {
+    'com.vendguard.agent' { 'VendGuardAgent' }
+    'com.vendguard.demo.compose' { 'VendGuardDemoCompose' }
+    'com.vendguard.demo.xml' { 'VendGuardDemoXml' }
+    default { 'VendGuard_' + ($PackageName -replace '[^A-Za-z0-9]', '_') }
+}
+
+$suCheck = Invoke-AdbOptional @('-s', $serial, 'shell', 'su -c id')
+$hasRoot = ($suCheck.ExitCode -eq 0 -and $suCheck.Output -match 'uid=0')
+
+if ($UninstallFromSystem) {
+    if ($WhatIfPreference) {
+        [void]$PSCmdlet.ShouldProcess("$PackageName pada $model", 'Hapus App Sistem (/system/app atau Magisk) & uninstall APK')
+        Write-Host 'Simulasi saja. Tidak ada perubahan dilakukan.'
+        return
+    }
+    if ($PSCmdlet.ShouldProcess("$PackageName pada $model", 'Hapus App Sistem dan uninstall paket')) {
+        $null = Invoke-AdbOptional @('-s', $serial, 'shell', 'am', 'force-stop', $PackageName)
+        $receiver = "$PackageName/com.vendguard.sdk.device.VendGuardDeviceAdminReceiver"
+        $removeAdmin = Invoke-AdbOptional @('-s', $serial, 'shell', 'dpm', 'remove-active-admin', $receiver)
+        if ($removeAdmin.ExitCode -ne 0 -and $removeAdmin.Output -notmatch 'not an active admin|Unknown admin') {
+            Write-Warning "Device Owner/Admin belum dilepas lewat ADB ($($removeAdmin.Output)). Untuk build non-testOnly non-root, perlu factory reset bila ingin melepas Device Owner."
+        }
+        $null = Invoke-AdbOptional @('-s', $serial, 'shell', 'pm', 'uninstall', $PackageName)
+        if ($hasRoot) {
+            $rmScript = @"
+FOLDER='$folderName'
+mount -o rw,remount /system 2>/dev/null || mount -o rw,remount / 2>/dev/null || mount -o rw,remount /system_root 2>/dev/null || true
+rm -rf "/system/app/`$FOLDER" "/system_root/system/app/`$FOLDER" 2>/dev/null || true
+sync
+mount -o ro,remount /system 2>/dev/null || mount -o ro,remount / 2>/dev/null || mount -o ro,remount /system_root 2>/dev/null || true
+if [ -d /data/adb/modules/vendguard_system_app ]; then
+  rm -rf "/data/adb/modules/vendguard_system_app/system/app/`$FOLDER" 2>/dev/null || true
+  if [ -z "`$(ls -A /data/adb/modules/vendguard_system_app/system/app 2>/dev/null)" ]; then
+    rm -rf /data/adb/modules/vendguard_system_app 2>/dev/null || true
+  fi
+fi
+sync
+echo 'VG_UNINSTALL_DONE=1'
+"@
+            $tmpRm = Join-Path $env:TEMP ("vg_rm_sysapp_" + [guid]::NewGuid().ToString('N') + ".sh")
+            try {
+                [System.IO.File]::WriteAllText($tmpRm, ($rmScript -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
+                $null = Invoke-AdbCheck @('-s', $serial, 'push', $tmpRm, '/data/local/tmp/vg_rm_sysapp.sh')
+                $rmRes = Invoke-AdbOptional @('-s', $serial, 'shell', 'su -c "sh /data/local/tmp/vg_rm_sysapp.sh"')
+                $null = Invoke-AdbOptional @('-s', $serial, 'shell', 'rm -f /data/local/tmp/vg_rm_sysapp.sh')
+                if ($rmRes.ExitCode -eq 0) {
+                    Write-Host "Berkas App Sistem untuk $PackageName ($folderName) sudah dihapus dari /system/app dan/atau modul Magisk."
+                } else {
+                    Write-Warning "Gagal membersihkan direktori sistem: $($rmRes.Output)"
+                }
+            } finally {
+                if (Test-Path -LiteralPath $tmpRm) { Remove-Item -LiteralPath $tmpRm -Force -ErrorAction SilentlyContinue }
+            }
+        } else {
+            Write-Warning 'Akses root (su) tidak tersedia; berkas di /system/app tidak dapat disentuh tanpa root.'
+        }
+        if ($Reboot) {
+            $null = Invoke-AdbCheck @('-s', $serial, 'reboot')
+            Write-Host "Perangkat $model sedang reboot untuk menyelesaikan penghapusan App Sistem."
+        } else {
+            Write-Host 'Reboot perangkat, lalu bila masih tersisa jalankan: adb uninstall ' $PackageName
+        }
+    }
+    return
+}
+
 $packagePath = Invoke-AdbCheck @('-s', $serial, 'shell', 'pm', 'path', $PackageName)
 if ($packagePath -notmatch '(?m)^package:') {
     throw "Paket $PackageName belum terpasang pada $model."
 }
 
-$suCheck = Invoke-AdbOptional @('-s', $serial, 'shell', 'su -c id')
-$hasRoot = ($suCheck.ExitCode -eq 0 -and $suCheck.Output -match 'uid=0')
 $adbTcp = (Invoke-AdbOptional @('-s', $serial, 'shell', 'getprop', 'service.adb.tcp.port')).Output
 $isSystemPkg = ((Invoke-AdbOptional @('-s', $serial, 'shell', 'pm', 'list', 'packages', '-s', $PackageName)).Output -match ('(?m)^package:' + [regex]::Escape($PackageName) + '\s*$'))
 $devicePolicyDump = (Invoke-AdbOptional @('-s', $serial, 'shell', 'dumpsys', 'device_policy')).Output
 $isDeviceOwnerNow = ($devicePolicyDump -match ([regex]::Escape($PackageName)))
+$userDump = (Invoke-AdbOptional @('-s', $serial, 'shell', 'dumpsys', 'user')).Output
+$isAppsControlLocked = ($userDump -match 'no_apps_control')
 
 if ($ProtectUninstall -and $hasRoot -and -not $isSystemPkg) {
     $InstallAsSystemApp = $true
@@ -117,6 +185,7 @@ Write-Host "Perangkat $model (API $apiLevel), paket $PackageName terpasang."
 Write-Host "Firmware: $firmware"
 Write-Host ("Status root (su): " + $(if ($hasRoot) { 'TERSEDIA (calon Tier 1 tanpa popup)' } else { 'Tidak tersedia / ditolak (gunakan Tier 2)' }))
 Write-Host ("Status App Sistem: " + $(if ($isSystemPkg) { 'YA (/system/app · tidak bisa di-uninstall biasa)' } elseif ($isDeviceOwnerNow) { 'App Pengguna · Device Owner terdeteksi' } else { 'TIDAK (masih app pengguna biasa / bisa di-uninstall)' }))
+Write-Host ("Kunci Cache/Data: " + $(if ($isAppsControlLocked) { 'TERKUNCI Device Owner (no_apps_control)' } elseif ($isSystemPkg) { 'Hapus data dikunci App Sistem (allowClearUserData=false)' } else { 'Kelola Ruang aktif (pasang Device Owner untuk kunci cache)' }))
 if ($adbTcp) { Write-Host "service.adb.tcp.port: $adbTcp" }
 if ($WhatIfPreference) {
     if ($SetDeviceOwner) { [void]$PSCmdlet.ShouldProcess("$PackageName pada $model", 'Tetapkan Device Owner + blokir uninstall') }
@@ -142,12 +211,6 @@ if ($InstallAsSystemApp -and $PSCmdlet.ShouldProcess("$PackageName pada $model",
     } else {
         $srcApkLine = ($packagePath -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -like 'package:*base.apk' -or $_ -like 'package:*.apk' } | Select-Object -First 1)
         $srcApk = $srcApkLine -replace '^package:', ''
-        $folderName = switch ($PackageName) {
-            'com.vendguard.agent' { 'VendGuardAgent' }
-            'com.vendguard.demo.compose' { 'VendGuardDemoCompose' }
-            'com.vendguard.demo.xml' { 'VendGuardDemoXml' }
-            default { 'VendGuard_' + ($PackageName -replace '[^A-Za-z0-9]', '_') }
-        }
         $sysScript = @"
 SRC_APK='$srcApk'
 FOLDER='$folderName'

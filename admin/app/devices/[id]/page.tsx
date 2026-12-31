@@ -17,6 +17,7 @@ import { useSession } from "@/components/useSession";
 import { api, formatBytes, relativeTime } from "@/lib/api";
 import type { Device, DeviceAction } from "@/lib/types";
 import { HardwareCheckupPanel } from "@/components/organisms/HardwareCheckupPanel";
+import { VendingMachinePanel } from "@/components/organisms/VendingMachinePanel";
 import { checkupLabel } from "@/lib/hardware-checkup";
 import { batteryDisplay, cpuTemperatureDisplay, cpuTemperatureSource } from "@/lib/telemetry";
 import { useLivePresence } from "@/components/useLivePresence";
@@ -178,9 +179,15 @@ export default function DevicePage() {
       {confirmDelete && <ConfirmDialog title={`Hapus perangkat “${device.name}”?`} description={device.online ? "Perangkat kembali online. Penghapusan tidak tersedia." : "Perangkat akan dihapus permanen beserta riwayat telemetri dan aksi. Perangkat harus didaftarkan ulang jika ingin digunakan kembali."} confirmLabel="Hapus perangkat" disabled={device.online || deleteBusy} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteDevice()} />}
       {deleteError && <p className="errorBanner" role="alert">{deleteError}</p>}
       <nav className="deviceSections" aria-label="Bagian perangkat">
-        {[["overview","Ringkasan"],["remote","Remote layar"],["metrics","Telemetri"]].map(([key,label]) =>
+        {[
+          ["overview","Ringkasan"],
+          ...(device.deviceType === "VENDING" ? [["vending","Vending & Jalur"]] : []),
+          ["remote","Remote layar"],
+          ["metrics","Telemetri"],
+        ].map(([key,label]) =>
           <button key={key} aria-pressed={section === key} onClick={() => setSection(key)}>
             {label}{key === "remote" && sharing ? " • Sesi terbuka" : ""}
+            {key === "vending" && (device.machineTelemetry?.redSlots ?? 0) > 0 ? ` • ${device.machineTelemetry?.redSlots} merah` : ""}
           </button>)}
       </nav>
       {message && <p className="infoBanner">{message}</p>}
@@ -197,6 +204,11 @@ export default function DevicePage() {
         <div className="fullWidth" hidden={section !== "remote"}>
           <ScreenSession key={id} onSharingChange={setSharing} device={displayDevice} canOperate={canOperate} actionQueued={actionQueued} pilot={active} />
         </div>
+        {section === "vending" && device.deviceType === "VENDING" && (
+          <div className="fullWidth">
+            <VendingMachinePanel device={displayDevice} canOperate={canOperate} onCommandSent={load} />
+          </div>
+        )}
         {section === "overview" && <>
         <article className="panel">
           <h2>Kesiapan setelah boot</h2>
@@ -257,14 +269,16 @@ export default function DevicePage() {
           <p>{device.storageDiagnostic?.detail || "Pita umur eMMC/UFS mengikuti standar JEDEC 10%. Tanda “–” berarti kernel/OEM tidak menyediakan atribut sysfs."}</p>
         </article>
         {device.deviceType === "VENDING" && <article className="panel">
-          <h2>Sensor vending</h2>
+          <h2>Sensor &amp; jalur vending</h2>
           <dl className="facts">
-            <div><dt>Suhu dari aplikasi mesin</dt><dd>{device.machineTelemetry?.temperatureDisplay || "–"}</dd></div>
+            <div><dt>Suhu kulkas</dt><dd className={(device.machineTelemetry?.temperatureC ?? 0) >= 23 ? "warn" : ""}>{device.machineTelemetry?.temperatureC !== undefined ? `${device.machineTelemetry.temperatureC.toFixed(1)} °C${device.machineTelemetry.temperatureC >= 23 ? " (Panas · tidak dingin)" : " (Normal)"}` : device.machineTelemetry?.temperatureDisplay || "–"}</dd></div>
             <div><dt>Pintu</dt><dd>{device.machineTelemetry?.doorStatus === "OPEN" ? "Terbuka" : device.machineTelemetry?.doorStatus === "CLOSED" ? "Tertutup" : "–"}</dd></div>
-            <div><dt>Sumber</dt><dd>{device.machineTelemetry ? "Callback aplikasi host" : "Belum terhubung"}</dd></div>
+            <div><dt>Indikator jalur</dt><dd>Hijau {device.machineTelemetry?.greenSlots ?? 0} · Kuning {device.machineTelemetry?.yellowSlots ?? 0} · Merah {device.machineTelemetry?.redSlots ?? 0}</dd></div>
             <div><dt>Diperbarui</dt><dd>{device.machineTelemetry ? relativeTime(device.machineTelemetry.recordedAt) : "–"}</dd></div>
           </dl>
-          <p>Nilai diteruskan dari callback FASTMART. VendGuard tidak mengirim perintah ke kontroler vending.</p>
+          <button type="button" className="secondaryButton" onClick={() => setSection("vending")}>
+            Buka Peta Mesin &amp; Kontrol Jalur
+          </button>
         </article>}
         <article className="panel">
           <h2>Kamera mesin</h2>

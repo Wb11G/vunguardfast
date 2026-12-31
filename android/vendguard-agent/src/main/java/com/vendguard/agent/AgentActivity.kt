@@ -56,8 +56,10 @@ class AgentActivity : AppCompatActivity() {
             config?.normalizedBaseUrl?.let { "Server: $it" } ?: "Konfigurasi server pada build belum valid."
 
         val enrollmentForm = findViewById<View>(R.id.enrollmentForm)
-        findViewById<Button>(R.id.deviceDiagnosticsButton).setOnClickListener {
-            com.vendguard.sdk.diagnostics.DeviceDiagnosticsActivity.open(this)
+        listOf(R.id.deviceDiagnosticsButton, R.id.registeredDeviceDiagnosticsButton).forEach { buttonId ->
+            findViewById<Button>(buttonId).setOnClickListener {
+                com.vendguard.sdk.diagnostics.DeviceDiagnosticsActivity.open(this)
+            }
         }
         val agentPanel = findViewById<View>(R.id.agentPanel)
         val saveBaseUrl = findViewById<Button>(R.id.saveBaseUrlButton)
@@ -82,6 +84,9 @@ class AgentActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             app.storage.collect { refreshStatusCards() }
+        }
+        lifecycleScope.launch {
+            app.vending.collect { refreshStatusCards() }
         }
 
         findViewById<Button>(R.id.enrollButton).setOnClickListener { button ->
@@ -269,6 +274,7 @@ class AgentActivity : AppCompatActivity() {
         readinessText.text = listOf(
             "Jalur remote: $tier",
             "Perlindungan uninstall: ${protection.statusLabel()}",
+            "Perlindungan data/cache: ${protection.dataProtectionLabel()}",
             "Pemantau latar belakang: ${if (ScreenShareConsent.monitorActive) "Aktif" else "Menunggu"}",
             "Device Owner: $deviceOwnerText",
             "Kendali sentuh: ${if (touchEnabled) "Aktif" else "Belum aktif"}",
@@ -295,8 +301,27 @@ class AgentActivity : AppCompatActivity() {
         val eol = VendGuardStorageHealthCollector.preEolLabel(s?.preEolInfo)
         val a = VendGuardStorageHealthCollector.jedecWearBracket(s?.lifeTimeAUsedPercent, exceeded)
         val b = VendGuardStorageHealthCollector.jedecWearBracket(s?.lifeTimeBUsedPercent, exceeded)
+        val v = app.vending.value
+        val vendingLine = if (v != null) {
+            val fridge = v.temperatureC?.let {
+                val warn = if (it >= 23.0) " (PANAS ≥23°C)" else " (Normal)"
+                "%.1f °C%s".format(it, warn)
+            } ?: v.temperatureDisplay.ifBlank { "–" }
+            val door = when (v.doorStatus) {
+                "OPEN" -> "Terbuka"
+                "CLOSED" -> "Tertutup"
+                else -> "–"
+            }
+            val green = v.slots.count { it.health == "GREEN" }
+            val yellow = v.slots.count { it.health == "YELLOW" }
+            val red = v.slots.count { it.health == "RED" }
+            "Vending TCN: Kulkas $fridge · Pintu $door · Jalur H:$green K:$yellow M:$red (Total ${v.slots.size})"
+        } else {
+            "Vending TCN: Menunggu data dari Fastmart Box"
+        }
         healthSummaryText.text = listOf(
             "RAM bebas: $mem · Penyimpanan bebas: $disk · Suhu CPU/SoC: $temp",
+            vendingLine,
             "Kesehatan $chip · Pre-EOL: $eol",
             "Umur A: $a · B: $b (${s?.source ?: "Belum diperiksa"})",
             s?.detail.orEmpty(),
@@ -382,9 +407,9 @@ class AgentActivity : AppCompatActivity() {
                 append("Akses root (su) belum tersedia untuk menyalin ke /system/app.\n\n")
             }
             if (protection.isUninstallBlockedByPolicy) {
-                append("Device Owner Anti-Uninstall sudah aktif dan memblokir penghapusan normal.")
+                append("Device Owner Anti-Uninstall sudah aktif dan memblokir penghapusan maupun hapus cache/data normal.")
             } else {
-                append("Untuk mengunci aplikasi pada unit non-root agar tidak bisa di-uninstall:\n")
+                append("Untuk mengunci uninstall sekaligus mengunci Hapus Cache & Penyimpanan pada unit non-root maupun root:\n")
                 append("1. Jalankan dari PC via USB (pastikan belum ada akun Google di perangkat):\n")
                 append("   Provision-VendGuardKiosk.ps1 -PackageName $packageName -SetDeviceOwner\n")
                 append("2. Atau aktifkan Device Admin sementara sebagai pengaman tambahan.")

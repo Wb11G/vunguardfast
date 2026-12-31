@@ -62,6 +62,39 @@ func TestValidation(t *testing.T) {
 			t.Fatalf("diagnostik penyimpanan tidak valid #%d diterima", i)
 		}
 	}
+	temp := 6.5
+	zero := 0
+	errCode := 4
+	vendingPayload := vendingTelemetryPayload{
+		DoorStatus:         "CLOSED",
+		TemperatureDisplay: "6.5°C",
+		TemperatureC:       &temp,
+		CoolerMode:         "COOL",
+		Slots: []vendingSlotStatus{
+			{SlotNo: 1, BoardStatus: &zero, SuccessCount: 5, FailureCount: 0},
+			{SlotNo: 2, BoardStatus: &zero, SuccessCount: 3, FailureCount: 1, LastErrCode: &errCode},
+			{SlotNo: 3, BoardStatus: &errCode, SuccessCount: 0, FailureCount: 2, LastErrCode: &errCode},
+			{SlotNo: 4, BoardStatus: &zero, SuccessCount: 0, FailureCount: 0},
+		},
+	}
+	if !vendingPayload.valid() {
+		t.Fatal("payload telemetri vending valid ditolak")
+	}
+	if classifySlotHealth(vendingPayload.Slots[0]) != "GREEN" ||
+		classifySlotHealth(vendingPayload.Slots[1]) != "YELLOW" ||
+		classifySlotHealth(vendingPayload.Slots[2]) != "RED" ||
+		classifySlotHealth(vendingPayload.Slots[3]) != "UNKNOWN" {
+		t.Fatal("klasifikasi warna indikator jalur salah")
+	}
+	if _, err := validVendingCommand("TEST_SLOT", map[string]any{"slotNo": float64(12)}); err != nil {
+		t.Fatalf("perintah TEST_SLOT valid ditolak: %v", err)
+	}
+	if _, err := validVendingCommand("SET_COOLER", map[string]any{"targetTempC": float64(30)}); err == nil {
+		t.Fatal("targetTempC di luar batas diterima")
+	}
+	if _, err := validVendingCommand("INVALID_CMD", nil); err == nil {
+		t.Fatal("perintah vending tidak dikenal diterima")
+	}
 }
 
 func TestScreenSessionFollowsViewer(t *testing.T) {

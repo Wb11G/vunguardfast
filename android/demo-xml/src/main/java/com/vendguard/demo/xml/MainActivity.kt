@@ -157,6 +157,7 @@ class MainActivity : AppCompatActivity() {
             findViewById<Button>(R.id.homeSettingsButton).isEnabled = it
             saveBaseUrl.visibility = if (it && config != null && VendGuardEnrollment.load(this@MainActivity)?.baseUrl != config.normalizedBaseUrl) View.VISIBLE else View.GONE
             findViewById<View>(R.id.enrollmentForm).visibility = if (it) View.GONE else View.VISIBLE
+            findViewById<Button>(R.id.registeredDeviceDiagnosticsButton).visibility = if (it) View.VISIBLE else View.GONE
         } }
         lifecycleScope.launch {
             app.navigationEnabled.collect {
@@ -164,8 +165,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        findViewById<Button>(R.id.deviceDiagnosticsButton).setOnClickListener {
-            com.vendguard.sdk.diagnostics.DeviceDiagnosticsActivity.open(this)
+        listOf(R.id.deviceDiagnosticsButton, R.id.registeredDeviceDiagnosticsButton).forEach { buttonId ->
+            findViewById<Button>(buttonId).setOnClickListener {
+                com.vendguard.sdk.diagnostics.DeviceDiagnosticsActivity.open(this)
+            }
         }
         findViewById<Button>(R.id.enrollButton).setOnClickListener { button ->
             val target = config ?: run {

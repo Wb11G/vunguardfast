@@ -71,10 +71,22 @@ class UninstallProtectionTest {
             isUninstallBlockedByPolicy = true,
             stagedSystemAppMode = null,
             sourceDir = "/system/app/VendGuardAgent/VendGuardAgent.apk",
+            isAppsControlRestricted = true,
         )
         assertTrue(full.isProtectedFromNormalUninstall)
+        assertTrue(full.isProtectedFromNormalDataClear)
         assertFalse(full.needsRebootForSystemApp)
         assertTrue(full.statusLabel().contains("App Sistem + Device Owner"))
+        assertTrue(full.dataProtectionLabel().contains("dikunci Device Owner"))
+
+        val sysOnly = full.copy(
+            isDeviceOwner = false,
+            isDeviceAdmin = false,
+            isUninstallBlockedByPolicy = false,
+            isAppsControlRestricted = false,
+        )
+        assertTrue(sysOnly.isProtectedFromNormalDataClear)
+        assertTrue(sysOnly.dataProtectionLabel().contains("allowClearUserData=false"))
 
         val deviceOwnerOnly = full.copy(isSystemApp = false, sourceDir = "/data/app/base.apk")
         assertTrue(deviceOwnerOnly.isProtectedFromNormalUninstall)
@@ -85,10 +97,13 @@ class UninstallProtectionTest {
             isDeviceAdmin = false,
             isUninstallBlockedByPolicy = false,
             stagedSystemAppMode = SystemAppMode.MAGISK_SYSTEMLESS,
+            isAppsControlRestricted = false,
         )
         assertFalse(stagedReboot.isProtectedFromNormalUninstall)
+        assertFalse(stagedReboot.isProtectedFromNormalDataClear)
         assertTrue(stagedReboot.needsRebootForSystemApp)
         assertTrue(stagedReboot.statusLabel().contains("Menunggu reboot"))
+        assertTrue(stagedReboot.dataProtectionLabel().contains("Kelola Ruang"))
 
         val unprotected = stagedReboot.copy(stagedSystemAppMode = null)
         assertFalse(unprotected.isProtectedFromNormalUninstall)

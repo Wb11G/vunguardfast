@@ -112,6 +112,9 @@ internal fun VendGuardDesignPilot(
         app.showDiagnostics()
         tab = 3
     }
+    fun openHardwareTests() {
+        activity?.let { com.vendguard.sdk.diagnostics.DeviceDiagnosticsActivity.open(it) }
+    }
     fun closeDiagnostics() {
         tab = returnTab
         app.closeDiagnostics()
@@ -213,6 +216,7 @@ internal fun VendGuardDesignPilot(
                             Button(onClick = { openDiagnostics() }, modifier = pilotActionSize, shape = pilotCorners) {
                                 Text("Buka diagnostik")
                             }
+                            PilotAction("Tes perangkat (LCD, sentuh, sensor)", onClick = { openHardwareTests() })
                         }
                     }
                     1 -> {
@@ -279,7 +283,7 @@ internal fun VendGuardDesignPilot(
                             OutlinedButton(
                                 enabled = !busy,
                                 modifier = pilotActionSize, shape = pilotCorners,
-                                onClick = { activity?.let { com.vendguard.sdk.diagnostics.DeviceDiagnosticsActivity.open(it) } },
+                                onClick = { openHardwareTests() },
                             ) { Text("Tes perangkat (opsional)") }
                         }
                     }
@@ -304,6 +308,9 @@ internal fun VendGuardDesignPilot(
                         })
                         Text("Pemeriksaan lokal", style = MaterialTheme.typography.titleMedium)
                         PilotAction("Buka diagnostik", onClick = { openDiagnostics() })
+                        if (enrolled) {
+                            PilotAction("Tes perangkat (LCD, sentuh, sensor)", onClick = { openHardwareTests() })
+                        }
                         PilotAction("Buka layar pemeliharaan lokal", onClick = {
                             VendGuardMaintenanceScreen.open(app, "Pemeriksaan lokal oleh petugas.", 30)
                         })

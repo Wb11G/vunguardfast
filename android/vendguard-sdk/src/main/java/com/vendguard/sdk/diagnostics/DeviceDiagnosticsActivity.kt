@@ -232,8 +232,8 @@ class DeviceDiagnosticsActivity : Activity() {
         }
         if (availabilityChanged) reportStore.save(results, resultDetails)
         val content = normalScreen("Tes perangkat")
-        content.addView(text("Pemeriksaan hardware sebelum registrasi", 21f, ink, true))
-        content.addView(text("Opsional. Jalankan tes yang diperlukan, lalu kembali ke pendaftaran. Hasil tersimpan di perangkat dan disinkronkan ke dashboard setelah perangkat terdaftar dan terhubung.", tone = muted))
+        content.addView(text("Pemeriksaan hardware perangkat", 21f, ink, true))
+        content.addView(text("Opsional. Jalankan tes yang diperlukan. Hasil tersimpan di perangkat dan disinkronkan ke dashboard saat perangkat terdaftar dan terhubung.", tone = muted))
         val passed = results.values.count { it == DiagnosticResult.PASSED }
         val failed = results.values.count { it == DiagnosticResult.FAILED }
         val skipped = results.values.count { it == DiagnosticResult.SKIPPED }
@@ -268,7 +268,7 @@ class DeviceDiagnosticsActivity : Activity() {
             row.addView(action(if (result == DiagnosticResult.NOT_RUN) "Mulai tes" else "Tes ulang") { startTest(test) })
             content.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
         }
-        content.addView(action("Selesai · kembali ke pendaftaran", primary = true) { finish() })
+        content.addView(action("Selesai · kembali ke VendGuard", primary = true) { finish() })
     }
 
     private fun showInventory() {

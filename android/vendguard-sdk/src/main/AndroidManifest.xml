@@ -79,6 +79,12 @@
         </receiver>
 
         <activity
+            android:name=".device.ProtectedStorageActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="Penyimpanan Terlindungi VendGuard"
+            android:theme="@style/VendGuardMaintenanceTheme" />
+        <activity
             android:name=".maintenance.VendGuardMaintenanceActivity"
             android:exported="false"
             android:excludeFromRecents="true"

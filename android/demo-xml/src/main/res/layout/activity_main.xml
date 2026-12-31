@@ -95,6 +95,12 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Lihat telemetri lokal" />
+            <Button style="@style/Action"
+                android:id="@+id/registeredDeviceDiagnosticsButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                android:text="Tes perangkat (LCD, sentuh, sensor)" />
             <TextView
                 android:id="@+id/storageHealthStatus"
                 android:layout_width="match_parent"

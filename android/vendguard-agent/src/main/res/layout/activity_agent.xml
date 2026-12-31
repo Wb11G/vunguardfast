@@ -172,6 +172,13 @@
                 </LinearLayout>
 
                 <Button
+                    android:id="@+id/registeredDeviceDiagnosticsButton"
+                    style="@style/AgentAction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Tes perangkat (LCD, sentuh, sensor)" />
+
+                <Button
                     android:id="@+id/saveBaseUrlButton"
                     style="@style/AgentAction"
                     android:layout_width="match_parent"

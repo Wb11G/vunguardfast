@@ -25,6 +25,9 @@ import com.vendguard.sdk.model.VendGuardRegistration
 import com.vendguard.sdk.model.VendGuardMachineTelemetry
 import com.vendguard.sdk.model.VendGuardStorageDiagnostic
 import com.vendguard.sdk.model.VendGuardRemoteAction
+import com.vendguard.sdk.model.VendGuardVendingCommand
+import com.vendguard.sdk.model.VendGuardVendingTelemetry
+import com.vendguard.sdk.model.VendingCommandWire
 import com.vendguard.sdk.screen.BackgroundReliability
 import com.vendguard.sdk.screen.ScreenInputService
 import com.vendguard.sdk.screen.ScreenRequestMonitorService
@@ -56,13 +59,21 @@ class VendGuardAgent(
     private val http = HttpClient(registration.baseUrl)
     private val actionHttp = HttpClient(registration.baseUrl, timeoutSeconds = 4, retry = false)
     private val json = Json { ignoreUnknownKeys = false }
+    private val lenientJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private var job: Job? = null
     @Volatile private var confirmedRoot: Boolean? = null
     @Volatile private var latestMachineTelemetry: VendGuardMachineTelemetry? = null
+    @Volatile private var pendingVendingJson: String? = null
+    @Volatile private var pendingVendingVersion: Long = 0L
     private val mutableConnection = MutableStateFlow(VendGuardConnectionState.STOPPED)
     val connection: StateFlow<VendGuardConnectionState> = mutableConnection.asStateFlow()
     private val mutableStorage = MutableStateFlow<VendGuardStorageDiagnostic?>(null)
     val storageHealth: StateFlow<VendGuardStorageDiagnostic?> = mutableStorage.asStateFlow()
+    private val mutableVending = MutableStateFlow<VendGuardVendingTelemetry?>(null)
+    val vendingTelemetry: StateFlow<VendGuardVendingTelemetry?> = mutableVending.asStateFlow()
+
+    /** Optional Phase 2 handler for remote vending controller commands (forwarded via IPC to Fastmart Box). */
+    var vendingCommandHandler: (suspend (VendGuardVendingCommand) -> VendGuardActionResult)? = null
 
     init {
         require(handlers.keys.containsAll(registration.allowedActions)) {
@@ -78,6 +89,8 @@ class VendGuardAgent(
         UninstallProtection.enforceDeviceOwnerProtection(appContext)
         job = scope.launch(Dispatchers.IO) {
             launch { monitorStorageHealth() }
+            launch { syncVendingTelemetryLoop() }
+            launch { pollVendingCommandsLoop() }
             launch { com.vendguard.sdk.diagnostics.DiagnosticReportSync(appContext, http, authHeaders()).run() }
             launch { com.vendguard.sdk.device.DevicePresenceMonitor(registration.baseUrl, authHeaders()).run() }
             var backoffSeconds = 2L
@@ -217,6 +230,89 @@ class VendGuardAgent(
         require(value.doorStatus == null || value.doorStatus in setOf("OPEN", "CLOSED", "UNKNOWN"))
         require((value.temperatureDisplay?.length ?: 0) <= 64 && value.temperatureDisplay?.contains('\n') != true)
         latestMachineTelemetry = value
+    }
+
+    /** Accepts a full JSON vending snapshot from the Fastmart Box IPC bridge and queues upload. */
+    fun updateVendingTelemetry(rawJson: String): VendGuardVendingTelemetry? {
+        val parsed = runCatching { lenientJson.decodeFromString<VendGuardVendingTelemetry>(rawJson) }.getOrNull()
+            ?: return null
+        val door = parsed.doorStatus.takeIf { it in setOf("OPEN", "CLOSED", "UNKNOWN") }
+        val temp = parsed.temperatureDisplay.takeIf { it.isNotBlank() && it.length <= 64 && !it.contains('\n') }
+        if (door != null || temp != null) {
+            latestMachineTelemetry = VendGuardMachineTelemetry(
+                doorStatus = door ?: latestMachineTelemetry?.doorStatus,
+                temperatureDisplay = temp ?: latestMachineTelemetry?.temperatureDisplay,
+            )
+        }
+        mutableVending.value = parsed
+        pendingVendingJson = lenientJson.encodeToString(parsed)
+        pendingVendingVersion += 1L
+        return parsed
+    }
+
+    private suspend fun syncVendingTelemetryLoop() {
+        var uploadedVersion = 0L
+        while (kotlin.coroutines.coroutineContext.isActive) {
+            val targetVersion = pendingVendingVersion
+            val payload = pendingVendingJson
+            if (payload != null && targetVersion != uploadedVersion) {
+                try {
+                    http.post("/api/v1/device/vending/telemetry", payload, authHeaders())
+                    uploadedVersion = targetVersion
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    delay(5_000L)
+                    continue
+                }
+            }
+            delay(1_500L)
+        }
+    }
+
+    private suspend fun pollVendingCommandsLoop() {
+        while (kotlin.coroutines.coroutineContext.isActive) {
+            val handler = vendingCommandHandler
+            if (handler == null) {
+                delay(5_000L)
+                continue
+            }
+            var waitMs = 3_000L
+            try {
+                val payload = actionHttp.post("/api/v1/device/vending/commands/poll", "{}", authHeaders())
+                if (payload.isNotBlank()) {
+                    val wire = lenientJson.decodeFromString<VendingCommandWire>(payload)
+                    val cmd = VendGuardVendingCommand(
+                        id = wire.id,
+                        commandType = wire.commandType,
+                        payloadJson = wire.payload.toString(),
+                        expiresAt = wire.expiresAt,
+                    )
+                    val result = try {
+                        handler(cmd)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        VendGuardActionResult.failure(error.message ?: "Eksekusi perintah vending gagal")
+                    }
+                    runCatching {
+                        http.post(
+                            "/api/v1/device/vending/commands/${cmd.id}/result",
+                            json.encodeToString(ActionResultRequest(result.success, result.message.take(500))),
+                            authHeaders(),
+                        )
+                    }
+                    waitMs = 500L
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: com.vendguard.sdk.internal.VendGuardHttpException) {
+                if (error.status in listOf(401, 403, 404, 410)) waitMs = 30_000L
+            } catch (_: Exception) {
+                waitMs = 8_000L
+            }
+            delay(waitMs)
+        }
     }
 
     private suspend fun monitorStorageHealth() {

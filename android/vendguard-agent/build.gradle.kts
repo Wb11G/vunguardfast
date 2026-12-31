@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
 }
 
-val serverUrl = providers.gradleProperty("vendguardBaseUrl").orElse("http://10.241.20.91:8180/").get()
+val serverUrl = providers.gradleProperty("vendguardBaseUrl").orElse("https://impromptu-resilient-army.ngrok-free.dev/").get()
 require(serverUrl.none { it.isISOControl() }) { "vendguardBaseUrl must be a single URL" }
 val serverLiteral = "\"" + serverUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 

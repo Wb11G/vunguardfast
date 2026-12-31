@@ -55,11 +55,78 @@ export interface StorageDiagnostic {
   detail?: string;
 }
 
+export type VendingSlotHealth = "GREEN" | "YELLOW" | "RED" | "UNKNOWN";
+
+export interface VendingSlotStatus {
+  slotNo: number;
+  productName?: string;
+  stock?: number;
+  active?: boolean;
+  boardStatus?: number;
+  successCount: number;
+  failureCount: number;
+  health: VendingSlotHealth;
+  lastSuccessAt?: string;
+  lastFailureAt?: string;
+  lastEventAt?: string;
+  lastEventType?: string;
+  lastErrCode?: number;
+  lastErrLabel?: string;
+}
+
+export interface VendingDispenseEvent {
+  slotNo: number;
+  status: "SUCCESS" | "FAILURE" | "SHIPPING" | string;
+  errCode?: number;
+  message?: string;
+  source?: string;
+  at?: string;
+  productName?: string;
+}
+
+export type VendingCommandType =
+  | "QUERY_ALL_SLOTS"
+  | "QUERY_SLOT"
+  | "TEST_SLOT"
+  | "SET_COOLER"
+  | "SET_LED"
+  | "SET_GLASS_HEATER"
+  | "SYNC_SNAPSHOT";
+
+export interface VendingCommand {
+  id: string;
+  commandType: VendingCommandType;
+  payload: Record<string, unknown>;
+  status: "PENDING" | "DELIVERED" | "SUCCEEDED" | "FAILED" | "EXPIRED";
+  requestedAt: string;
+  expiresAt: string;
+  completedAt?: string;
+  resultMessage?: string;
+}
+
 export interface MachineTelemetry {
   recordedAt: string;
   source: "HOST_CALLBACK";
   doorStatus?: "OPEN" | "CLOSED" | "UNKNOWN";
   temperatureDisplay?: string;
+  temperatureC?: number;
+  temperatureSensorOk?: boolean;
+  boardConnected?: boolean;
+  serialPort?: string;
+  baudRate?: string;
+  dropSensorEnabled?: boolean;
+  driveBoardVersion?: string;
+  coolerMode?: "COOL" | "HEAT" | "OFF" | "UNKNOWN";
+  targetTemperatureC?: number;
+  glassHeaterOn?: boolean;
+  ledOn?: boolean;
+  totalSlots?: number;
+  greenSlots?: number;
+  yellowSlots?: number;
+  redSlots?: number;
+  slots?: VendingSlotStatus[];
+  lastDispense?: VendingDispenseEvent;
+  lastSerialError?: string;
 }
 
 export interface DeviceAction {
@@ -111,6 +178,7 @@ export interface Device {
   telemetry?: Telemetry;
   storageDiagnostic?: StorageDiagnostic;
   machineTelemetry?: MachineTelemetry;
+  vendingCommands?: VendingCommand[];
   hardwareCheckup?: HardwareCheckup;
   deviceType?: "KIOSK" | "VENDING" | "UNSPECIFIED";
   lastAction?: DeviceAction;

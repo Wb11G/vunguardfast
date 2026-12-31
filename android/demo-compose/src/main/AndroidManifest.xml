@@ -2,8 +2,10 @@
     <application
         android:name=".DemoApplication"
         android:allowBackup="false"
+        android:allowClearUserData="false"
         android:icon="@drawable/vg_fastmart_logo"
         android:label="${vendguardDemoLabel}"
+        android:manageSpaceActivity="com.vendguard.sdk.device.ProtectedStorageActivity"
         android:supportsRtl="true"
         android:theme="@style/Theme.VendGuardCompose"
         android:usesCleartextTraffic="false">

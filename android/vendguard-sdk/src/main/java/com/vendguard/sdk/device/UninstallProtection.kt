@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.os.UserManager
 import android.util.Log
 import com.vendguard.sdk.privileged.PrivilegedCaptureBridge
 import kotlinx.coroutines.Dispatchers
@@ -26,9 +27,13 @@ data class ProtectionStatus(
     val isUninstallBlockedByPolicy: Boolean,
     val stagedSystemAppMode: SystemAppMode?,
     val sourceDir: String,
+    val isAppsControlRestricted: Boolean = false,
 ) {
     val isProtectedFromNormalUninstall: Boolean
         get() = isSystemApp || isUninstallBlockedByPolicy
+
+    val isProtectedFromNormalDataClear: Boolean
+        get() = isAppsControlRestricted || isSystemApp
 
     val needsRebootForSystemApp: Boolean
         get() = stagedSystemAppMode != null && !isSystemApp
@@ -40,6 +45,12 @@ data class ProtectionStatus(
         needsRebootForSystemApp -> "Menunggu reboot untuk aktif sebagai App Sistem"
         isDeviceAdmin -> "Device Admin aktif (masih bisa dinonaktifkan manual)"
         else -> "App Biasa (masih bisa di-uninstall biasa)"
+    }
+
+    fun dataProtectionLabel(): String = when {
+        isAppsControlRestricted -> "Hapus cache & penyimpanan dikunci Device Owner"
+        isSystemApp -> "Hapus penyimpanan dikunci App Sistem (allowClearUserData=false)"
+        else -> "Dilindungi Kelola Ruang (disarankan aktifkan Device Owner untuk kunci cache)"
     }
 }
 
@@ -75,6 +86,10 @@ object UninstallProtection {
         } else {
             false
         }
+        val userManager = appContext.getSystemService(UserManager::class.java)
+        val isAppsControlRestricted = runCatching {
+            userManager.userRestrictions.getBoolean(UserManager.DISALLOW_APPS_CONTROL, false)
+        }.getOrDefault(false)
         val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (isSystemApp && prefs.contains(KEY_STAGED_MODE)) {
             prefs.edit().remove(KEY_STAGED_MODE).apply()
@@ -94,10 +109,11 @@ object UninstallProtection {
             isUninstallBlockedByPolicy = isUninstallBlocked,
             stagedSystemAppMode = stagedMode,
             sourceDir = info.sourceDir.orEmpty(),
+            isAppsControlRestricted = isAppsControlRestricted,
         )
     }
 
-    /** Enforces uninstall blocking whenever this app is Device Owner. */
+    /** Enforces uninstall blocking and locks Settings App Info (clear cache/data/force-stop) whenever this app is Device Owner. */
     fun enforceDeviceOwnerProtection(context: Context): Boolean {
         val appContext = context.applicationContext
         val policyManager = appContext.getSystemService(DevicePolicyManager::class.java)
@@ -108,9 +124,13 @@ object UninstallProtection {
             if (!policyManager.isUninstallBlocked(admin, appContext.packageName)) {
                 policyManager.setUninstallBlocked(admin, appContext.packageName, true)
             }
+            val userManager = appContext.getSystemService(UserManager::class.java)
+            if (!userManager.userRestrictions.getBoolean(UserManager.DISALLOW_APPS_CONTROL, false)) {
+                policyManager.addUserRestriction(admin, UserManager.DISALLOW_APPS_CONTROL)
+            }
             policyManager.isUninstallBlocked(admin, appContext.packageName)
         }.onFailure { error ->
-            Log.w("VendGuard", "Gagal menerapkan setUninstallBlocked Device Owner", error)
+            Log.w("VendGuard", "Gagal menerapkan perlindungan Device Owner", error)
         }.getOrDefault(false)
     }
 

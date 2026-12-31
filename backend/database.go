@@ -55,6 +55,9 @@ var hardwareCheckupSchema string
 //go:embed migrations/008_device_presence.sql
 var presenceSchema string
 
+//go:embed migrations/009_vending_telemetry.sql
+var vendingTelemetrySchema string
+
 func migrate(ctx context.Context, db *pgxpool.Pool) error {
 	tx, err := db.Begin(ctx)
 	if err != nil {
@@ -101,6 +104,9 @@ func migrate(ctx context.Context, db *pgxpool.Pool) error {
 		return err
 	}
 	if _, err := tx.Exec(ctx, presenceSchema); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, vendingTelemetrySchema); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

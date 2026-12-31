@@ -2,6 +2,7 @@ package com.vendguard.agent
 
 import android.app.Application
 import android.text.format.Formatter
+import com.vendguard.agent.vending.VendingCommandDispatcher
 import com.vendguard.sdk.EnrollmentRecovery
 import com.vendguard.sdk.KioskView
 import com.vendguard.sdk.VendGuardAgent
@@ -17,6 +18,7 @@ import com.vendguard.sdk.model.VendGuardConnectionState
 import com.vendguard.sdk.model.VendGuardRegistration
 import com.vendguard.sdk.model.VendGuardStorageDiagnostic
 import com.vendguard.sdk.model.VendGuardTelemetry
+import com.vendguard.sdk.model.VendGuardVendingTelemetry
 import com.vendguard.sdk.screen.ScreenShareConsent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,9 +48,17 @@ class AgentApplication : Application() {
     private val mutableStorage = MutableStateFlow<VendGuardStorageDiagnostic?>(null)
     val storage = mutableStorage.asStateFlow()
 
+    private val mutableVending = MutableStateFlow<VendGuardVendingTelemetry?>(null)
+    val vending = mutableVending.asStateFlow()
+
+    @Volatile
+    private var lastVendingRawJson: String? = null
+
     override fun onCreate() {
         super.onCreate()
         UninstallProtection.enforceDeviceOwnerProtection(this)
+        lastVendingRawJson = getSharedPreferences("vendguard_vending_cache", MODE_PRIVATE)
+            .getString("last_payload", null)
         EnrollmentRecovery.restore(this, scope, pending = {
             mutableStatus.value = "Menunggu kunci Android. Registrasi tersimpan tetap dipertahankan."
         }, ready = {
@@ -100,10 +110,17 @@ class AgentApplication : Application() {
                 else -> KioskView.BACKGROUND
             }
         }
+        current.vendingCommandHandler = { cmd ->
+            VendingCommandDispatcher.dispatch(this, cmd)
+        }
+        lastVendingRawJson?.let { cached ->
+            current.updateVendingTelemetry(cached)?.let { mutableVending.value = it }
+        }
         current.start(scope)
         mutableTelemetry.value = VendGuardTelemetryCollector(this).collect()
         connectionObserver = scope.launch {
             launch { current.storageHealth.collect { mutableStorage.value = it } }
+            launch { current.vendingTelemetry.collect { if (it != null) mutableVending.value = it } }
             current.connection.collect { state ->
                 mutableStatus.value = when (state) {
                     VendGuardConnectionState.DELETED -> {
@@ -133,5 +150,16 @@ class AgentApplication : Application() {
         }
         mutableStorage.value = result
         return result
+    }
+
+    fun onVendingTelemetryReceived(rawJson: String) {
+        lastVendingRawJson = rawJson
+        getSharedPreferences("vendguard_vending_cache", MODE_PRIVATE)
+            .edit()
+            .putString("last_payload", rawJson)
+            .apply()
+        agent?.updateVendingTelemetry(rawJson)?.let { parsed ->
+            mutableVending.value = parsed
+        }
     }
 }

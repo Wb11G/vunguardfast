@@ -14,6 +14,7 @@ import { api, formatBytes, relativeTime } from "@/lib/api";
 import type { Device } from "@/lib/types";
 import { checkupLabel, checkupSummary } from "@/lib/hardware-checkup";
 import { batteryDisplay, cpuTemperatureDisplay, CPU_WARNING_C } from "@/lib/telemetry";
+import { fridgeTemperatureStatus } from "@/lib/vending";
 import { useLivePresence } from "@/components/useLivePresence";
 import { isConnectionOnline, withDevicePresence } from "@/lib/device-presence";
 
@@ -132,9 +133,18 @@ export default function FleetPage() {
           {visible.map(device => {
             const t = device.telemetry;
             const low = t && t.storageFreeBytes / t.storageTotalBytes < 0.1;
+            const fridge = device.deviceType === "VENDING" ? fridgeTemperatureStatus(device.machineTelemetry) : null;
+            const redSlots = device.machineTelemetry?.redSlots ?? 0;
+            const yellowSlots = device.machineTelemetry?.yellowSlots ?? 0;
             return <Link className="fleetRow machine" key={device.id} href={pilotHref("/devices/" + device.id)}>
               <strong>{device.name}<small>{device.deviceType === "KIOSK" ? "Kiosk" : device.deviceType === "VENDING" ? "Vending" : "Belum ditentukan"}</small>{isConnectionOnline(device) && device.remoteReadiness?.hostView &&
                 <small className="hostViewLabel">{remoteStatus(device).host}</small>}
+                {fridge && device.machineTelemetry && (
+                  <small className={fridge.isHot || redSlots > 0 ? "warn" : ""}>
+                    Kulkas {fridge.valueText}{fridge.isHot ? " (Panas)" : ""}
+                    {redSlots > 0 ? ` · ${redSlots} jalur merah` : yellowSlots > 0 ? ` · ${yellowSlots} kuning` : ""}
+                  </small>
+                )}
                 <small className={checkupSummary(device.hardwareCheckup).counts.FAILED ? "warn" : ""}>{checkupLabel(device.hardwareCheckup)}</small></strong>
               <span className="site">{device.locationId ? <>{device.storeName}<small>{device.locationName}</small></> : <span className="pendingSite">Belum ditempatkan</span>}</span>
               <span className={isConnectionOnline(device) ? "status online" : "status offline"}>{isConnectionOnline(device) ? "Online" : "Offline"}</span>
