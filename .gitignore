@@ -8,6 +8,10 @@
 **/.next/
 *.iml
 .idea/
+.pilih/
 *.log
+*.bak
+*.tsbuildinfo
+package-lock.json
 coverage/
 

@@ -8,7 +8,7 @@ val pilotUrl = if (pilot) providers.gradleProperty("vendguardPilotBaseUrl").orNu
 require(pilotUrl.none { it.isISOControl() }) { "vendguardPilotBaseUrl must be a single URL" }
 val pilotUrlLiteral = "\"" + pilotUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
-val serverUrl = providers.gradleProperty("vendguardBaseUrl").orElse("http://10.241.20.91:8180/").get()
+val serverUrl = providers.gradleProperty("vendguardBaseUrl").orElse("https://vendguard.example.com/").get()
 require(serverUrl.none { it.isISOControl() }) { "vendguardBaseUrl must be a single URL" }
 val serverLiteral = "\"" + serverUrl.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 

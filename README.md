@@ -1,19 +1,18 @@
 # VendGuard 2.0
 
-VendGuard 2.0 mengelola aplikasi kiosk dan vending pada Android 7.0 atau lebih baru. Sistem menggunakan backend Go, admin Next.js, PostgreSQL, dan SDK Kotlin Android dengan demo XML dan Compose. Docker Compose tersedia untuk setup lokal/cloud; untuk menjalankan seluruh stack langsung di Andronix tanpa Docker, ikuti [panduan Andronix](docs/ANDRONIX.md). Lihat [panduan konfigurasi lengkap](docs/CONFIGURATION.md) untuk setup Windows, LAN, cloud HTTPS, atau pindah dari backend lama.
+VendGuard 2.0 mengelola aplikasi kiosk dan vending pada Android 7.0 atau lebih baru. Sistem menggunakan backend Go, admin Next.js, PostgreSQL, dan SDK Kotlin Android dengan agen kiosk (`vendguard-agent`) serta demo XML dan Compose. Docker Compose tersedia untuk setup lokal maupun cloud HTTPS. Lihat [panduan konfigurasi lengkap](docs/CONFIGURATION.md) untuk setup Windows, LAN, atau cloud HTTPS, serta [dokumentasi arsitektur lengkap](DOCUMENTATION_ARCHITECTURE.md).
 
-Tampilan Fastmart aktif secara bawaan di admin web dan kedua aplikasi Android. Lihat [hasil audit dan screenshot](docs/AUDIT-UI-FASTMART.md) serta [konfigurasi URL saat build](docs/CONFIGURATION.md#3-hubungkan-android).
+Tampilan Fastmart aktif secara bawaan di admin web dan aplikasi Android. Lihat [konfigurasi URL saat build](docs/CONFIGURATION.md#3-hubungkan-android).
 
 ## Jalur cepat menurut platform
 
 | Platform | Jalur menjalankan server | Panduan |
 |---|---|---|
-| Windows | Docker Compose atau proses native PowerShell | [Konfigurasi](docs/CONFIGURATION.md) dan [ngrok](docs/NGROK.md) |
-| macOS | Docker Compose atau proses native di Terminal | [Konfigurasi](docs/CONFIGURATION.md) dan [ngrok](docs/NGROK.md) |
+| Windows | Docker Compose atau proses native PowerShell | [Konfigurasi](docs/CONFIGURATION.md) |
+| macOS | Docker Compose atau proses native di Terminal | [Konfigurasi](docs/CONFIGURATION.md) |
 | Linux | Docker Compose atau proses native di shell | [Konfigurasi](docs/CONFIGURATION.md) dan [deployment](docs/DEPLOYMENT.md) |
-| Andronix/Android ARM64 | Native tanpa Docker: PostgreSQL Dev Pack, Go, Next.js, Caddy, dan ngrok | [Panduan Andronix](docs/ANDRONIX.md) |
 
-Petunjuk build APK berlaku di Windows, macOS, atau Linux yang memiliki JDK 17 dan Android SDK. Andronix digunakan untuk server native; build Android besar dilakukan di komputer pengembangan.
+Petunjuk build APK berlaku di Windows, macOS, atau Linux yang memiliki JDK 17 dan Android SDK.
 
 Konfigurasi standar mengelola tindakan yang didaftarkan aplikasi host. Untuk mengendalikan satu unit kiosk melalui bingkai dashboard, gunakan [kontrol scrcpy opsional](docs/SCRCPY_DASHBOARD.md) setelah perangkat mengotorisasi kunci ADB di jaringan privat.
 
@@ -52,13 +51,14 @@ Pada konfigurasi standar, SDK Android memulai koneksi keluar dan operator dapat 
 
 ```text
 android/
-  vendguard-sdk/   library AAR min API 24
-  demo-xml/        demo Views/XML
-  demo-compose/    demo Jetpack Compose
-backend/           Go, net/http, pgx, PostgreSQL
-admin/             Next.js App Router dan proxy sesi HttpOnly
-infra/             konfigurasi Caddy
-docs/              kontrak API, integrasi, deployment, status
+  vendguard-sdk/     library AAR min API 24
+  vendguard-agent/   aplikasi agen/service kiosk produksi
+  demo-xml/          demo Views/XML
+  demo-compose/      demo Jetpack Compose
+backend/             Go, net/http, pgx, PostgreSQL
+admin/               Next.js App Router dan proxy sesi HttpOnly
+infra/               konfigurasi Caddy
+docs/                kontrak API, integrasi, deployment
 docker-compose.yml
 docker-compose.local.yml
 docker-compose.cloud.yml
@@ -234,7 +234,7 @@ flowchart LR
 
 ## Menjalankan komponen tanpa Docker
 
-Untuk menjalankan PostgreSQL Dev Pack, backend, dashboard, Caddy, dan ngrok langsung di Andronix, ikuti [panduan Andronix tanpa Docker](docs/ANDRONIX.md). Bagian berikut menjelaskan proses native pada Windows, macOS, dan Linux.
+Bagian berikut menjelaskan proses native pada Windows, macOS, dan Linux.
 
 ### Backend
 
@@ -261,8 +261,6 @@ BACKEND_INTERNAL_URL=http://127.0.0.1:8080 pnpm start
 Browser tidak menerima JWT backend. Next.js menyimpan token dalam cookie HttpOnly, SameSite Strict, dan Secure saat berada di belakang HTTPS.
 
 ## Deployment cloud dengan HTTPS
-
-Untuk membuka dashboard dan API Android dari luar jaringan lokal saat uji coba, gunakan satu URL HTTPS melalui [panduan ngrok di Windows](docs/NGROK.md).
 
 1. Sediakan VM Linux dengan Docker, storage persisten, DNS A/AAAA, dan backup.
 2. Arahkan `DOMAIN` ke IP VM.
@@ -293,7 +291,7 @@ Akun bootstrap dibuat bila belum ada admin aktif. Buat akun berikutnya di halama
 - Kontrak REST: [docs/API.md](docs/API.md)
 - Integrasi Android: [docs/ANDROID_INTEGRATION.md](docs/ANDROID_INTEGRATION.md)
 - Deployment dan keamanan: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)
-- Implemented vs stub dan hasil validasi: [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)
+- Arsitektur lengkap & skema database: [DOCUMENTATION_ARCHITECTURE.md](DOCUMENTATION_ARCHITECTURE.md)
 - Pelaporan keamanan: [SECURITY.md](SECURITY.md)
 
 Perintah pemeriksaan lengkap:

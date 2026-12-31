@@ -1,6 +1,6 @@
 # Rancangan kontrol kiosk dari browser
 
-Jalur kontrol dasar VendGuard dapat dijalankan di Windows, macOS, Linux, atau Andronix; lihat [konfigurasi](CONFIGURATION.md) dan [panduan Andronix](ANDRONIX.md). Integrasi scrcpy yang dibahas di halaman ini bergantung pada layanan/container dan ADB privat, sehingga tidak tersedia pada jalur Andronix tanpa Docker.
+Jalur kontrol dasar VendGuard dapat dijalankan di Windows, macOS, atau Linux; lihat [konfigurasi](CONFIGURATION.md). Integrasi scrcpy yang dibahas di halaman ini bergantung pada layanan/container Docker dan ADB privat.
 
 VendGuard dapat membuka tampilan scrcpy di bingkai perangkat untuk satu unit yang dipasangkan secara eksplisit ke ADB. Implementasi mengikuti alur **Layar Nyata** di proyek `remote-1`. Caddy meneruskan sambungan browser yang satu origin, backend Go memeriksa akun dan perangkat, dan container menampilkan scrcpy resmi melalui noVNC. Gunakan [panduan setup kontrol scrcpy](SCRCPY_DASHBOARD.md) untuk menjalankan integrasi.
 

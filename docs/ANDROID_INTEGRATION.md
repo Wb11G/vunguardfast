@@ -18,7 +18,7 @@ Dalam sesi yang sudah aktif, APK terbaru menerima input lewat satu koneksi SSE H
 
 ## Platform kerja
 
-SDK dan demo berjalan pada perangkat Android. APK dapat dibangun dari Windows, macOS, atau Linux dengan JDK 17 dan Android SDK 36. Andronix dapat menjalankan backend VendGuard secara native, tetapi bukan jalur yang disarankan untuk build APK; lihat [panduan Andronix](ANDRONIX.md) untuk server dan [konfigurasi](CONFIGURATION.md) untuk host lain.
+SDK dan demo berjalan pada perangkat Android. APK dapat dibangun dari Windows, macOS, atau Linux dengan JDK 17 dan Android SDK 36. Lihat [konfigurasi](CONFIGURATION.md) untuk pengaturan server.
 
 ## Dukungan versi
 
@@ -54,7 +54,7 @@ Host produksi juga harus mengecualikan preference VendGuard dari backup bila bac
 
 ### Ganti Base URL perangkat yang sudah terdaftar
 
-Gunakan pengaturan ini saat mengganti alamat LAN dengan domain HTTPS atau [URL ngrok](NGROK.md) untuk deployment VendGuard yang sama. Pada demo XML atau Compose, [build APK dengan properti `vendguardBaseUrl`](CONFIGURATION.md#3-hubungkan-android), pasang pembaruannya lalu pilih **Terapkan konfigurasi build → Periksa dan simpan**. Gunakan skema dan host, serta port jika diperlukan. Contohnya `https://nama-anda.ngrok-free.app` atau `http://192.168.1.20:8080` untuk build debug di LAN. Selesaikan sesi berbagi layar aktif sebelum mengganti alamat.
+Gunakan pengaturan ini saat mengganti alamat LAN dengan domain HTTPS untuk deployment VendGuard yang sama. Pada demo XML atau Compose, [build APK dengan properti `vendguardBaseUrl`](CONFIGURATION.md#3-hubungkan-android), pasang pembaruannya lalu pilih **Terapkan konfigurasi build → Periksa dan simpan**. Gunakan skema dan host, serta port jika diperlukan. Contohnya `https://vendguard.example.com` atau `http://192.168.1.20:8080` untuk build debug di LAN. Selesaikan sesi berbagi layar aktif sebelum mengganti alamat.
 
 Host yang memakai SDK memanggil `VendGuardEnrollment(context, VendGuardConfig(url)).updateBaseUrl()` dari pengaturan provisioning yang hanya bisa diakses petugas. Gunakan URL yang dikendalikan organisasi karena pemeriksaan registrasi mengirim kredensial perangkat ke alamat itu. SDK mengecek health dan akses perangkat sebelum menyimpan. Setelah berhasil, hentikan agen lama, buat dan mulai agen dari registrasi yang dikembalikan, lalu panggil `ScreenShareConsent.startBackgroundMonitoring(context)` dari Activity yang terlihat. Demo menjalankan langkah tersebut otomatis. ID, token, lokasi, dan daftar aksi perangkat tetap memakai registrasi yang sudah ada.
 

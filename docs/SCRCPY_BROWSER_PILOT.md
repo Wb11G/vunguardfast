@@ -1,6 +1,6 @@
 # Uji scrcpy di browser melalui Docker
 
-Pilot khusus ini memerlukan Docker dan ditujukan untuk Windows, macOS, atau Linux yang menjalankan Docker Desktop/Engine. Andronix/PRoot tidak menjalankan Docker; VendGuard standar tanpa fitur scrcpy tetap dapat dijalankan native melalui [panduan Andronix](ANDRONIX.md).
+Pilot khusus ini memerlukan Docker dan ditujukan untuk Windows, macOS, atau Linux yang menjalankan Docker Desktop/Engine.
 
 Pilot ini menampilkan scrcpy resmi di browser supaya operator bisa memakai mouse, drag, dan keyboard pada satu Android yang sudah diotorisasi ADB. scrcpy berjalan pada layar virtual milik container. noVNC membawa video dan input lewat WebSocket. Caddy meminta login pada halaman dan koneksi WebSocket. VendGuard, SDK, dan database yang sedang berjalan dapat dipakai seperti biasa.
 

@@ -26,8 +26,6 @@ Gunakan kombinasi file Compose dan nama proyek yang sama dengan instalasi berjal
 3. Pilih toko dan lokasi tujuan, lalu pilih **Tempatkan**. Mesin berpindah dari daftar tunggu dan tetap ada di Armada. Token dan ID perangkat tetap sama. Android tidak perlu mendaftar kembali.
 4. Cek lokasi pada ringkasan perangkat. Riwayat tindakan admin tersedia di **Audit**. Penempatan berlaku satu kali. Perpindahan antar toko setelah penempatan berada di luar fitur ini.
 
-![Penempatan pertama](bukti-setup/setup.png)
-
 ## Membaca kesehatan penyimpanan
 
 **Penyimpanan** tersedia untuk admin, operator, dan viewer. Menu ini memuat pembacaan terbaru dari setiap mesin, termasuk unit yang belum ditempatkan. Pilih nama mesin untuk membuka Telemetri.
@@ -44,11 +42,9 @@ Gunakan kombinasi file Compose dan nama proyek yang sama dengan instalasi berjal
 
 Di Android Compose pilih **Status → Buka diagnostik → Cek kesehatan eMMC**. Di XML gunakan tombol cek kesehatan eMMC di daftar dukungan. Perangkat tertentu memerlukan dukungan OEM atau akses root yang sudah diotorisasi. **Segarkan** di web hanya mengambil data yang diterima server. Hasil dapat tetap lama saat perangkat offline. Tidak ada angka kesehatan buatan untuk mesin tanpa data.
 
-![Daftar penyimpanan](bukti-setup/penyimpanan.png)
-
 ## Verifikasi 16 Desember 2026
 
 - Build Next.js dan pemeriksaan TypeScript berhasil. Tes Go dan `go vet` lulus. Integrasi PostgreSQL 17.6 lulus untuk skema baru dan lama termasuk pendaftaran, pemulihan, verifikasi hak akses, penempatan ganda, audit, dan retensi diagnostik. Tes unit SDK Android lulus.
 - Uji Chrome memakai web produksi lokal, backend Go, PostgreSQL terpisah dan permintaan dari lima perangkat simulasi. Kode pertama dibuat sebelum ada toko atau lokasi. Sesudah penempatan, server menerima heartbeat dari token semula. Uji mencakup lima kondisi eMMC, pencarian lokasi, filter peringatan, tautan Telemetri, serta audit.
-- Halaman Armada, Setup awal dan Penyimpanan diuji pada lebar 320, 390, 768, 900, 1024 dan 1440 piksel. [Hasil pengujian](bukti-setup/hasil-uji.json), [setup di ponsel](bukti-setup/setup-mobile.png), [penyimpanan di ponsel](bukti-setup/penyimpanan-mobile.png).
+- Halaman Armada, Setup awal dan Penyimpanan diuji pada lebar 320, 390, 768, 900, 1024 dan 1440 piksel.
 - Pembacaan chip pada mesin fisik dan deployment operasional belum diuji pada perubahan ini. Lihat [kontrak API](API.md#setup-awal-dan-penempatan).
